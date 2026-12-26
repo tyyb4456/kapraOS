@@ -106,3 +106,18 @@ export function formatShortDate(dateValue: string | Date | null | undefined): st
     year: 'numeric',
   }).format(date);
 }
+
+/** A date as `YYYY-MM-DD` in the viewer's own timezone, for date inputs. */
+export function toDateInput(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** First and last moment of local calendar days, as ISO strings for the API. */
+export function localDayRange(startDay: string, endDay = startDay) {
+  return {
+    start_date: new Date(`${startDay}T00:00:00`).toISOString(),
+    end_date: new Date(`${endDay}T23:59:59.999`).toISOString(),
+  };
+}

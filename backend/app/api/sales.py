@@ -12,7 +12,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
@@ -61,6 +61,8 @@ from app.services.sales import (
     ShopNotFoundError,
     VariantNotFoundError,
 )
+
+from app.shop_time import day_end, day_start, shop_now
 
 router = APIRouter(prefix="/sales", tags=["sales"])
 
@@ -157,6 +159,7 @@ async def list_sales(
     status_filter: SaleStatus | None = None,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[SaleListItemResponse]:
@@ -164,6 +167,7 @@ async def list_sales(
     # only sales they rang up; legacy rows with no attribution stay private
     # to the owner. The filter is server-derived, never a query parameter.
     author_filter: UUID | None = None
+    term = (search or "").strip()
     if current_user.role != UserRole.OWNER:
         author_filter = current_user.id
 
@@ -177,6 +181,7 @@ async def list_sales(
         limit=limit,
         offset=offset,
         created_by_user_id=str(author_filter) if author_filter else None,
+        search=term or None,
     )
     cached = await cache_service.get_json(cache_key)
     if isinstance(cached, list):
@@ -195,7 +200,14 @@ async def list_sales(
         stmt = stmt.where(Sale.created_at >= start_date)
     if end_date is not None:
         stmt = stmt.where(Sale.created_at <= end_date)
-    stmt = stmt.order_by(Sale.created_at.desc())
+    if term:
+        stmt = stmt.outerjoin(Customer, Customer.id == Sale.customer_id).where(
+            or_(
+                Sale.invoice_number.icontains(term, autoescape=True),
+                Customer.name.icontains(term, autoescape=True),
+            )
+        )
+    stmt = stmt.order_by(Sale.created_at.desc(), Sale.id)
     stmt = stmt.offset(offset).limit(limit)
     sales = (await db.execute(stmt)).scalars().all()
 
@@ -296,8 +308,8 @@ async def sales_summary(
             return SaleSummaryResponse.model_validate(cached)
         except Exception:  # noqa: BLE001 — stale payload degrades to a miss
             pass
-    today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    tomorrow = datetime.utcnow().replace(hour=23, minute=59, second=59, microsecond=999999)
+    today = day_start(shop_now().date())
+    tomorrow = day_end(shop_now().date())
     total_row = (await db.execute(
         select(func.coalesce(func.sum(Sale.total), 0), func.count(Sale.id)).where(
             Sale.shop_id == shop_id,

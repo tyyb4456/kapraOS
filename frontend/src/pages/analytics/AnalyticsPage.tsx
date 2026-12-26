@@ -33,7 +33,7 @@ import {
   Alert,
   Skeleton,
 } from '../../components/ui/index.ts';
-import { formatCurrency, formatDate } from '../../lib/formatters.ts';
+import { formatCurrency, formatDate, localDayRange, toDateInput } from '../../lib/formatters.ts';
 import { getSalesTrend } from '../../lib/api/analytics.ts';
 import { useTheme } from '../../context/ThemeContext.tsx';
 import type { SalesTrend } from '../../types/index.ts';
@@ -48,23 +48,10 @@ const PRESETS: Array<{ key: PresetKey; label: string; days: number | null }> = [
   { key: 'custom', label: 'Custom', days: null },
 ];
 
-function startOfDayUTC(d: Date): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-}
-
-function isoDaysAgo(days: number): string {
-  const now = new Date();
-  const start = startOfDayUTC(now);
-  start.setUTCDate(start.getUTCDate() - (days - 1));
-  return start.toISOString();
-}
-
-function toISODateInput(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-function endOfDayUTC(dateInput: string): string {
-  return new Date(`${dateInput}T23:59:59.999Z`).toISOString();
+function daysAgo(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - (days - 1));
+  return toDateInput(d);
 }
 
 const compactMoney = (v: number | string): string => {
@@ -78,12 +65,8 @@ const moneyTooltip = (value: unknown): string => formatCurrency(Number(value ?? 
 export function AnalyticsPage() {
   const { isDark } = useTheme();
   const [preset, setPreset] = useState<PresetKey>('30d');
-  const [customStart, setCustomStart] = useState(() => {
-    const d = startOfDayUTC(new Date());
-    d.setUTCDate(d.getUTCDate() - 29);
-    return toISODateInput(d);
-  });
-  const [customEnd, setCustomEnd] = useState(() => toISODateInput(new Date()));
+  const [customStart, setCustomStart] = useState(() => daysAgo(30));
+  const [customEnd, setCustomEnd] = useState(() => toDateInput(new Date()));
   const [appliedCustom, setAppliedCustom] = useState<{ start: string; end: string } | null>(null);
 
   const [trend, setTrend] = useState<SalesTrend | null>(null);
@@ -102,8 +85,8 @@ export function AnalyticsPage() {
             setLoading(false);
             return;
           }
-          const s = new Date(`${appliedCustom.start}T00:00:00.000Z`);
-          const e = new Date(appliedCustom.end);
+          const s = new Date(`${appliedCustom.start}T00:00:00`);
+          const e = new Date(`${appliedCustom.end}T00:00:00`);
           if (isNaN(s.getTime()) || isNaN(e.getTime()) || s > e) {
             setError('Custom range is invalid: start must be on or before end.');
             setLoading(false);
@@ -114,13 +97,10 @@ export function AnalyticsPage() {
             setLoading(false);
             return;
           }
-          params = {
-            start_date: s.toISOString(),
-            end_date: endOfDayUTC(appliedCustom.end),
-          };
+          params = localDayRange(appliedCustom.start, appliedCustom.end);
         } else {
           const days = PRESETS.find((p) => p.key === preset)?.days ?? 30;
-          params = { start_date: isoDaysAgo(days) };
+          params = { start_date: localDayRange(daysAgo(days)).start_date };
         }
         const data = await getSalesTrend(params);
         if (!cancelled) setTrend(data);
@@ -144,10 +124,10 @@ export function AnalyticsPage() {
       const d = new Date(b.bucket_start);
       const short =
         trend.granularity === 'month'
-          ? d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+          ? d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })
           : trend.granularity === 'week'
-            ? `w/c ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}`
-            : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+            ? `w/c ${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+            : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
       return {
         label: short,
         full: formatDate(b.bucket_start),
@@ -234,7 +214,7 @@ export function AnalyticsPage() {
                 type="date"
                 value={customEnd}
                 min={customStart}
-                max={toISODateInput(new Date())}
+                max={toDateInput(new Date())}
                 onChange={(e) => setCustomEnd(e.target.value)}
               />
               <Button

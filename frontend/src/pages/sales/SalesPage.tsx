@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Search, Pencil, Trash2, Undo2 } from 'lucide-react';
@@ -23,18 +23,17 @@ import {
   Dialog,
   DatePicker,
 } from '../../components/ui/index.ts';
-import { formatCurrency, formatDate } from '../../lib/formatters.ts';
+import { formatCurrency, formatDate, localDayRange, toDateInput } from '../../lib/formatters.ts';
 import { getSales, updateSale, deleteSale } from '../../lib/api/sales.ts';
 import { getCustomers } from '../../lib/api/customers.ts';
 import { SaleReturnDialog } from '../../components/returns/SaleReturnDialog.tsx';
 import type { Sale, Customer } from '../../types/index.ts';
+import { useDebounced, usePagedList } from '../../lib/usePagedList.ts';
 
 export function SalesPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
-  const [sales, setSales] = useState<Sale[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [editing, setEditing] = useState<Sale | null>(null);
@@ -43,28 +42,26 @@ export function SalesPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [returning, setReturning] = useState<Sale | null>(null);
 
-  const reload = async () => {
-    const data = await getSales();
-    setSales(data);
-  };
+  const search = useDebounced(searchTerm.trim());
+  const load = useCallback(
+    (limit: number, offset: number) =>
+      getSales({ search: search || undefined, ...(dateFilter ? localDayRange(dateFilter) : {}), limit, offset }),
+    [search, dateFilter],
+  );
+  const {
+    items: sales,
+    hasMore,
+    loading,
+    loadingMore,
+    error: listError,
+    reload,
+    loadMore,
+  } = usePagedList<Sale>(load);
 
   useEffect(() => {
-    const loadSales = async () => {
-      try {
-        setLoading(true);
-        const [salesData, customersData] = await Promise.all([
-          getSales(),
-          getCustomers().catch(() => [] as Customer[]),
-        ]);
-        setSales(salesData);
-        setCustomers(customersData);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load sales');
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadSales();
+    getCustomers()
+      .then(setCustomers)
+      .catch(() => undefined);
   }, []);
 
   const filteredSales = sales.filter((sale) => {
@@ -79,18 +76,7 @@ export function SalesPage() {
         if (method !== paymentFilter) return false;
       }
     }
-    if (dateFilter) {
-      const d = new Date(sale.created_at);
-      if (isNaN(d.getTime())) return false;
-      const local = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      if (local !== dateFilter) return false;
-    }
-    if (!searchTerm) return true;
-    const term = searchTerm.toLowerCase();
-    return (
-      (sale.invoice_number ?? '').toLowerCase().includes(term) ||
-      (sale.customer_name ?? '').toLowerCase().includes(term)
-    );
+    return true;
   });
 
   const getPaymentMethodBadge = (method?: string | null, paidAmount?: number, dueAmount?: number) => {
@@ -120,10 +106,7 @@ export function SalesPage() {
     return Number.isFinite(n) ? n : 0;
   };
 
-  const todayStr = (): string => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
+  const todayStr = () => toDateInput(new Date());
 
   const getSaleAmounts = (sale: Sale) => {
     const gross = toNum(sale.total_amount);
@@ -296,9 +279,9 @@ export function SalesPage() {
         </CardContent>
       </Card>
 
-      {error && (
+      {(error ?? listError) && (
         <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-sm text-rose-700">
-          {error}
+          {error ?? listError}
         </div>
       )}
 
@@ -411,6 +394,13 @@ export function SalesPage() {
             )}
           </TableBody>
         </Table>
+        {hasMore && !loading && (
+          <div className="flex justify-center p-3">
+            <Button variant="outline" size="sm" onClick={loadMore} isLoading={loadingMore}>
+              Load more
+            </Button>
+          </div>
+        )}
       </Card>
 
       <Dialog

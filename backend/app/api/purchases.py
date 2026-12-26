@@ -9,7 +9,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import DbSession, Owner, ShopId
@@ -157,9 +157,11 @@ async def list_purchases(
     supplier_id: UUID | None = None,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[PurchaseListItemResponse]:
+    term = (search or "").strip()
     cache_key = cache_keys.purchase_list_key(
         shop_id,
         supplier_id=str(supplier_id) if supplier_id is not None else None,
@@ -167,6 +169,7 @@ async def list_purchases(
         end=end_date.isoformat() if end_date is not None else None,
         limit=limit,
         offset=offset,
+        search=term or None,
     )
     cached = await cache_service.get_json(cache_key)
     if isinstance(cached, list):
@@ -185,7 +188,14 @@ async def list_purchases(
         stmt = stmt.where(Purchase.created_at >= start_date)
     if end_date is not None:
         stmt = stmt.where(Purchase.created_at <= end_date)
-    stmt = stmt.order_by(Purchase.created_at.desc())
+    if term:
+        stmt = stmt.where(
+            or_(
+                Purchase.invoice_number.icontains(term, autoescape=True),
+                Supplier.name.icontains(term, autoescape=True),
+            )
+        )
+    stmt = stmt.order_by(Purchase.created_at.desc(), Purchase.id)
     stmt = stmt.offset(offset).limit(limit)
     results = (await db.execute(stmt)).all()
 

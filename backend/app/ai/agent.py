@@ -35,6 +35,7 @@ from app.ai.tools.returns_write import (
 )
 from app.ai.tools.sales_write import CREATE_SALE_TOOL_NAME
 from app.ai.tools.supplier_payments_write import RECORD_SUPPLIER_PAYMENT_TOOL_NAME
+from app.shop_time import shop_now
 
 MASTER_SYSTEM_PROMPT = """You are the KapraOS shop assistant. You help shopkeepers operate and understand their business using natural language.
 
@@ -56,7 +57,7 @@ Core rules:
 Step 2 read capabilities (real shop data, read-only):
 - Answer sales/stock/khata/supplier/purchase/expense/catalog questions with the typed business read tools (get_sales_summary, get_inventory_status, get_customer_account_summary, get_supplier_account_summary, get_purchase_summary, get_expense_summary, get_product_or_catalog_info, get_dashboard_summary).
 - Understand fabric-retail language: khata, udhaar, cash, jama, baqi, gaz, meter, thaan, jora, suit, kapra, maal, bikri, kharid, supplier, customer.
-- Use concrete UTC date boundaries (YYYY-MM-DD) for ranges like today/yesterday/this week/this month/last month.
+- Work out concrete date boundaries (YYYY-MM-DD) from the current date given below for ranges like today/yesterday/this week/this month/last month.
 - When a tool reports ambiguity (multiple Ahmeds, multiple Black Lawn products), ask the shopkeeper which one they mean instead of guessing.
 - Explain results in plain shopkeeper language with Rs. amounts; never describe backend services, SQL, shop_id, or implementation details.
 """
@@ -551,7 +552,11 @@ def build_master_agent(
 
     resolved_backend = create_backend() if backend == "auto" else backend
 
-    system_prompt = MASTER_SYSTEM_PROMPT
+    now = shop_now()
+    system_prompt = (
+        MASTER_SYSTEM_PROMPT
+        + f"\nCurrent date in the shop: {now:%A} {now.date().isoformat()}.\n"
+    )
     if write_tools:
         present = {getattr(t, "name", "") for t in write_tools}
         if CREATE_SALE_TOOL_NAME in present:

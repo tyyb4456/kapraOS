@@ -4,6 +4,9 @@ import type { Sale, PaymentMethod } from '../../types/index.ts';
 export async function getSales(params?: {
   customer_id?: string;
   status?: string;
+  start_date?: string;
+  end_date?: string;
+  search?: string;
   limit?: number;
   offset?: number;
 }): Promise<Sale[]> {

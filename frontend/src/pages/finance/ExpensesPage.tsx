@@ -20,7 +20,7 @@ import {
   Dialog,
   Skeleton,
 } from '../../components/ui/index.ts';
-import { formatCurrency, formatDate } from '../../lib/formatters.ts';
+import { formatCurrency, formatDate, toDateInput } from '../../lib/formatters.ts';
 import { getExpenses, createExpense, updateExpense, deleteExpense } from '../../lib/api/expenses.ts';
 import type { Expense } from '../../types/index.ts';
 
@@ -36,7 +36,7 @@ export function ExpensesPage() {
     amount: 0,
     description: '',
     payment_method: 'cash' as 'cash' | 'bank',
-    date: new Date().toISOString().split('T')[0],
+    date: toDateInput(new Date()),
     receipt_ref: '',
   });
   const [submitting, setSubmitting] = useState(false);
@@ -116,7 +116,7 @@ export function ExpensesPage() {
         amount: 0,
         description: '',
         payment_method: 'cash',
-        date: new Date().toISOString().split('T')[0],
+        date: toDateInput(new Date()),
         receipt_ref: '',
       });
       // Reload expenses
@@ -142,7 +142,7 @@ export function ExpensesPage() {
       amount: Number(expense.amount),
       description: expense.description ?? '',
       payment_method: expense.payment_method,
-      date: rawDate ? new Date(rawDate).toISOString().split('T')[0] : '',
+      date: rawDate ? toDateInput(new Date(rawDate)) : '',
     });
     setError(null);
   };

@@ -6,7 +6,9 @@ from a local `.env` file). Nothing here should ever hold a real secret -
 """
 
 from functools import lru_cache
+from zoneinfo import ZoneInfo
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,8 +42,8 @@ class Settings(BaseSettings):
     # the terminal. Off by default to avoid flooding production logs.
     cache_log_hits: bool = True
 
-    # Shop timezone for date-based reporting (e.g. "Asia/Karachi")
-    shop_timezone: str = "UTC"
+    # IANA timezone that decides when a shop's day starts (see app.shop_time).
+    shop_timezone: str = "Asia/Karachi"
 
     # Employee invitations. The link lifetime is configurable; tokens are
     # always single-use and stored only as SHA-256 digests.
@@ -76,10 +78,15 @@ class Settings(BaseSettings):
             if origin.strip()
         ]
 
-    @property
-    def shop_tz(self) -> str:
-        """Return the configured shop timezone for datetime operations."""
-        return self.shop_timezone
+    @field_validator("shop_timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        """Fail at startup, not on the first report, for a mistyped zone."""
+        try:
+            ZoneInfo(value)
+        except (KeyError, ValueError, OSError) as exc:
+            raise ValueError(f"unknown timezone {value!r}") from exc
+        return value
 
 
 @lru_cache
