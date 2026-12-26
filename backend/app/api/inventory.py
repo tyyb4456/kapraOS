@@ -1,6 +1,6 @@
 """Inventory endpoints (Step 3).
 
-Read-only routes for stock levels and movement history.
+Stock levels, movement history, manual adjustments and reorder levels.
 Delegates to `app.services.inventory` for queries.
 """
 
@@ -29,6 +29,7 @@ from app.schemas.inventory import (
     InventoryMovementListResponse,
     LowStockResponse,
     StockValueResponse,
+    UpdateInventoryRequest,
 )
 from app.models.inventory import Inventory, InventoryMovement
 from app.models.product import ProductVariant, Product, VariantAttributeValue
@@ -279,6 +280,54 @@ async def get_inventory(
     return response
 
 
+async def _load_inventory_response(
+    db: AsyncSession, shop_id: UUID, variant_id: UUID
+) -> InventoryResponse:
+    """Stock state of a variant already known to belong to this shop."""
+    stmt = (
+        select(ProductVariant)
+        .options(
+            selectinload(ProductVariant.product),
+            selectinload(ProductVariant.inventory),
+            selectinload(ProductVariant.attribute_values).selectinload(
+                VariantAttributeValue.attribute
+            ),
+            selectinload(ProductVariant.attribute_values).selectinload(
+                VariantAttributeValue.attribute_value
+            ),
+        )
+        .where(ProductVariant.id == variant_id, ProductVariant.shop_id == shop_id)
+    )
+    variant = (await db.execute(stmt)).scalar_one()
+    return _build_inventory_response(
+        variant.inventory, variant, variant.product, _extract_attributes(variant)
+    )
+
+
+@router.patch("/{variant_id}", response_model=InventoryResponse)
+async def update_inventory_settings(
+    variant_id: UUID,
+    owner: Owner,
+    shop_id: ShopId,
+    db: DbSession,
+    body: UpdateInventoryRequest,
+) -> InventoryResponse:
+    """Set the reorder level. Stock itself only changes through movements."""
+    try:
+        await inventory_service.set_reorder_level(
+            db,
+            shop_id=shop_id,
+            variant_id=variant_id,
+            reorder_level=body.reorder_level,
+        )
+    except VariantNotFoundError as exc:
+        raise _not_found(exc) from exc
+    response = await _load_inventory_response(db, shop_id, variant_id)
+    await db.commit()
+    await cache_service.after_inventory_adjust_committed(shop_id, variant_id)
+    return response
+
+
 @router.post("/{variant_id}/adjust", response_model=InventoryResponse)
 async def adjust_stock(
     variant_id: UUID,
@@ -301,25 +350,7 @@ async def adjust_stock(
     except InsufficientStockError as exc:
         raise _unprocessable(exc) from exc
 
-    stmt = (
-        select(ProductVariant)
-        .options(
-            selectinload(ProductVariant.product),
-            selectinload(ProductVariant.inventory),
-            selectinload(ProductVariant.attribute_values).selectinload(
-                VariantAttributeValue.attribute
-            ),
-            selectinload(ProductVariant.attribute_values).selectinload(
-                VariantAttributeValue.attribute_value
-            ),
-        )
-        .where(ProductVariant.id == variant_id, ProductVariant.shop_id == shop_id)
-    )
-    variant = (await db.execute(stmt)).scalar_one()
-    attrs = _extract_attributes(variant)
-    response = _build_inventory_response(
-        variant.inventory, variant, variant.product, attrs
-    )
+    response = await _load_inventory_response(db, shop_id, variant_id)
     # The service only flushes; the route owns the transaction boundary, like
     # every other mutation endpoint.
     await db.commit()

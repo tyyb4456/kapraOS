@@ -1057,3 +1057,76 @@ async def test_adjust_endpoint_cannot_touch_another_shops_variant(
     assert inventory.quantity == Decimal("5")
     movements = await _movements_for(api_session, shop_b.variant.id)
     assert [m.movement_type for m in movements] == [InventoryMovementType.PURCHASE]
+
+
+@pytest.mark.asyncio
+async def test_reorder_level_is_saved_and_drives_low_stock(
+    committed_client: AsyncClient,
+) -> None:
+    shop_id, variant_id = await _committed_catalog()
+    try:
+        await committed_client.post(
+            f"/inventory/{variant_id}/adjust",
+            params={"quantity_delta": "20"},
+            headers=_auth_headers(),
+        )
+        before = await committed_client.get("/inventory", params={"low_stock": True})
+        assert before.json() == []
+
+        response = await committed_client.patch(
+            f"/inventory/{variant_id}",
+            json={"reorder_level": "25.5"},
+            headers=_auth_headers(),
+        )
+        assert response.status_code == 200
+        assert Decimal(response.json()["low_stock_threshold"]) == Decimal("25.5")
+        assert Decimal(response.json()["quantity"]) == Decimal("20")
+
+        # A new request session only sees committed rows.
+        after = await committed_client.get("/inventory", params={"low_stock": True})
+        assert [row["variant_id"] for row in after.json()] == [str(variant_id)]
+
+        async with session_module.AsyncSessionLocal() as check:
+            assert len(await _movements_for(check, variant_id)) == 1
+    finally:
+        await _delete_shop(shop_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("level", ["-1", "1.2345", "abc", None])
+async def test_reorder_level_rejects_invalid_values(
+    mocked_api_client: AsyncClient, api_session: AsyncSession, level: str | None
+) -> None:
+    fixture = await _make_variant(api_session)
+    await _make_user(api_session, fixture.shop.id)
+    response = await mocked_api_client.patch(
+        f"/inventory/{fixture.variant.id}", json={"reorder_level": level}
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_reorder_level_of_another_shop_is_not_found(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    ours = await _make_variant(api_session)
+    await _make_user(api_session, ours.shop.id)
+    theirs = await _make_variant(api_session, shop_name="Other Shop", sku="OTHER-1")
+    response = await mocked_api_client.patch(
+        f"/inventory/{theirs.variant.id}", json={"reorder_level": "5"}
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_reorder_level_is_owner_only(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    fixture = await _make_variant(api_session)
+    user = await _make_user(api_session, fixture.shop.id)
+    user.role = UserRole.CASHIER
+    await api_session.flush()
+    response = await mocked_api_client.patch(
+        f"/inventory/{fixture.variant.id}", json={"reorder_level": "5"}
+    )
+    assert response.status_code == 403

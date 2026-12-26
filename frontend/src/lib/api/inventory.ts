@@ -5,6 +5,11 @@ export async function getInventory(params?: { low_stock?: boolean }): Promise<In
   return apiClient.get<InventoryItem[]>('/inventory', { params });
 }
 
+/** Set the quantity at which an item counts as low stock (0 = no alert). */
+export async function updateReorderLevel(variantId: string, reorderLevel: string): Promise<InventoryItem> {
+  return apiClient.patch<InventoryItem>(`/inventory/${variantId}`, { reorder_level: reorderLevel });
+}
+
 export async function getStockMovements(params?: { variant_id?: string; limit?: number }): Promise<StockMovement[]> {
   const response = await apiClient.get<{ movements: StockMovement[]; total: number }>('/inventory/movements', { params });
   return response.movements;

@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Search } from 'lucide-react';
+import { Pencil, Search } from 'lucide-react';
 import {
   PageContainer,
   PageHeader,
 } from '../../components/layout/index.ts';
 import {
+  Button,
+  Dialog,
   Input,
   Select,
   Card,
@@ -19,7 +21,7 @@ import {
   Skeleton,
 } from '../../components/ui/index.ts';
 import { formatCurrency, formatQuantity } from '../../lib/formatters.ts';
-import { getInventory } from '../../lib/api/inventory.ts';
+import { getInventory, updateReorderLevel } from '../../lib/api/inventory.ts';
 import type { InventoryItem } from '../../types/index.ts';
 
 export function InventoryPage() {
@@ -28,6 +30,41 @@ export function InventoryPage() {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [editing, setEditing] = useState<InventoryItem | null>(null);
+  const [levelInput, setLevelInput] = useState('');
+  const [levelError, setLevelError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const openEditor = (item: InventoryItem) => {
+    const level = Number(item.low_stock_threshold ?? 0);
+    setEditing(item);
+    setLevelInput(level > 0 ? String(level) : '');
+    setLevelError(null);
+  };
+
+  const saveLevel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing || saving) return;
+    const value = levelInput.trim() || '0';
+    if (!/^\d+(\.\d{1,3})?$/.test(value)) {
+      setLevelError('Enter a number of 0 or more, with up to 3 decimals.');
+      return;
+    }
+    try {
+      setSaving(true);
+      setLevelError(null);
+      const updated = await updateReorderLevel(editing.variant_id, value);
+      setInventory((prev) =>
+        prev.map((item) => (item.variant_id === updated.variant_id ? updated : item)),
+      );
+      setEditing(null);
+    } catch (err) {
+      setLevelError(err instanceof Error ? err.message : 'Failed to save reorder level');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     const loadInventory = async () => {
@@ -52,7 +89,7 @@ export function InventoryPage() {
     if (!matchesSearch) return false;
 
     const qty = Number(item.quantity_on_hand ?? item.quantity ?? 0);
-    const threshold = item.low_stock_threshold ?? 0;
+    const threshold = Number(item.low_stock_threshold ?? 0);
 
     if (statusFilter === 'out') {
       return qty <= 0;
@@ -127,6 +164,7 @@ export function InventoryPage() {
               <TableHead>Fabric / Item Name</TableHead>
               <TableHead>Color / Specs</TableHead>
               <TableHead align="right">Qty On Hand</TableHead>
+              <TableHead align="right">Reorder At</TableHead>
               <TableHead align="right">Cost Value</TableHead>
               <TableHead align="right">Retail Value</TableHead>
               <TableHead>Stock Status</TableHead>
@@ -140,6 +178,7 @@ export function InventoryPage() {
                   <TableCell><Skeleton className="h-4 w-40" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-32" /></TableCell>
                   <TableCell align="right"><Skeleton className="h-4 w-20" /></TableCell>
+                  <TableCell align="right"><Skeleton className="h-4 w-16" /></TableCell>
                   <TableCell align="right"><Skeleton className="h-4 w-24" /></TableCell>
                   <TableCell align="right"><Skeleton className="h-4 w-24" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-20" /></TableCell>
@@ -147,7 +186,7 @@ export function InventoryPage() {
               ))
             ) : filteredInventory.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-8 text-zinc-500">
+                <TableCell colSpan={8} className="text-center py-8 text-zinc-500">
                   {searchTerm || statusFilter !== 'all' ? 'No matching inventory items found' : 'No inventory items yet'}
                 </TableCell>
               </TableRow>
@@ -156,6 +195,7 @@ export function InventoryPage() {
                 const qty = Number(item.quantity_on_hand ?? item.quantity ?? 0);
                 const cost = Number(item.cost_price ?? 0);
                 const price = Number(item.selling_price ?? 0);
+                const threshold = Number(item.low_stock_threshold ?? 0);
 
                 return (
                   <TableRow key={item.id}>
@@ -174,13 +214,25 @@ export function InventoryPage() {
                       {formatQuantity(qty, item.unit)}
                     </TableCell>
                     <TableCell align="right" className="font-tabular text-zinc-600">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs"
+                        rightIcon={<Pencil className="w-3 h-3" />}
+                        aria-label={`Set reorder level for ${item.product_name} ${item.sku}`}
+                        onClick={() => openEditor(item)}
+                      >
+                        {threshold > 0 ? formatQuantity(threshold, item.unit) : 'Set'}
+                      </Button>
+                    </TableCell>
+                    <TableCell align="right" className="font-tabular text-zinc-600">
                       {formatCurrency(qty * cost)}
                     </TableCell>
                     <TableCell align="right" className="font-tabular font-semibold text-zinc-900">
                       {formatCurrency(qty * price)}
                     </TableCell>
                     <TableCell>
-                      {getStockStatusBadge(qty, item.low_stock_threshold)}
+                      {getStockStatusBadge(qty, threshold)}
                     </TableCell>
                   </TableRow>
                 );
@@ -189,6 +241,39 @@ export function InventoryPage() {
           </TableBody>
         </Table>
       </Card>
+
+      <Dialog
+        open={editing !== null}
+        onClose={() => {
+          if (!saving) setEditing(null);
+        }}
+        title="Reorder level"
+        description={editing ? `${editing.product_name} · ${editing.sku}` : undefined}
+        maxWidth="sm"
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setEditing(null)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" form="reorder-level-form" isLoading={saving}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        <form id="reorder-level-form" onSubmit={saveLevel}>
+          <Input
+            label={`Mark as low stock at or below (${editing?.unit ?? ''})`}
+            id="reorder-level"
+            inputMode="decimal"
+            autoFocus
+            value={levelInput}
+            onChange={(e) => setLevelInput(e.target.value)}
+            error={levelError ?? undefined}
+            helperText="Leave empty for no alert."
+          />
+        </form>
+      </Dialog>
     </PageContainer>
   );
 }
