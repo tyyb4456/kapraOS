@@ -563,8 +563,8 @@ async def update_sale(
 
     Totals are recomputed server-side exactly like `create_sale`. The update
     is rejected when the already-recorded `paid_amount` would exceed the new
-    total - settle/void the payments first. Ledger groups SALE + SALE_COGS
-    are deleted and reposted from the new figures in the same transaction,
+    total - settle/void the payments first. When the figures change, ledger
+    groups SALE + SALE_COGS are reversed and reposted in the same transaction,
     so the statements never show a half-edited sale.
 
     `customer_id` / `invoice_number` use a sentinel: omit them to leave the
@@ -725,15 +725,9 @@ async def update_sale(
                 payment.customer_id = new_customer_id
         await session.flush()
 
-    # Re-post the ledger from the new figures (same transaction).
-    await accounting_service.delete_postings_for_reference(
-        session,
-        shop_id=shop_id,
-        reference_id=sale.id,
-        reference_types=[accounting_service.REFERENCE_SALE, accounting_service.REFERENCE_SALE_COGS],
-    )
-    await accounting_service.post_sale(session, sale=sale)
-    await accounting_service.post_cogs(session, sale=sale)
+    # Reverse and re-post whatever changed (same transaction).
+    await accounting_service.post_sale(session, sale=sale, replace=True)
+    await accounting_service.post_cogs(session, sale=sale, replace=True)
 
     return sale
 
@@ -741,14 +735,14 @@ async def update_sale(
 async def delete_sale(
     session: AsyncSession, *, shop_id: uuid.UUID, sale_id: uuid.UUID
 ) -> None:
-    """Void a sale: put its stock back, drop its ledger + payments, delete it.
+    """Void a sale: put its stock back, reverse its ledger, delete it.
 
     The original SALE inventory movements are kept for the audit trail and a
     compensating ADJUSTMENT movement (reference SALE_VOID) puts each line's
-    quantity back, so the movement ledger nets to zero. Ledger groups SALE,
-    SALE_COGS and SALE_RETURN for the sale plus CUSTOMER_PAYMENT groups for
-    every payment allocated to it are removed, then the payments, items and
-    header are deleted. Unallocated khata payments (no sale_id) are untouched.
+    quantity back, so the movement ledger nets to zero. The accounting
+    ledger works the same way: the groups of the sale and of every payment
+    allocated to it are reversed, then the payments, items and header are
+    deleted. Unallocated khata payments (no sale_id) are untouched.
     """
 
     from app.models.inventory import InventoryMovementType as _IMT
@@ -772,12 +766,10 @@ async def delete_sale(
         )
 
     payment_ids = [p.id for p in sale.payments]
-    await accounting_service.delete_postings_for_reference(
-        session, shop_id=shop_id, reference_id=sale.id
-    )
-    for payment_id in payment_ids:
-        await accounting_service.delete_postings_for_reference(
-            session, shop_id=shop_id, reference_id=payment_id
+    reason = f"Reversal: sale {sale.invoice_number or sale.id} deleted"
+    for reference_id in [sale.id, *payment_ids]:
+        await accounting_service.reverse_postings(
+            session, shop_id=shop_id, reference_id=reference_id, description=reason
         )
     for payment in list(sale.payments):
         await session.delete(payment)

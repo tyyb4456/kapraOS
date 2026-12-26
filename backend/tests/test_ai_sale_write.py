@@ -460,6 +460,35 @@ async def test_tool_credit_sale_uses_catalog_price(db_session: AsyncSession) -> 
 
 
 @pytest.mark.asyncio
+async def test_tool_reports_but_allows_going_over_the_credit_limit(
+    db_session: AsyncSession,
+) -> None:
+    fix = await _make_sale_shop(db_session)
+    fix.customer.credit_limit = Decimal("2000")
+    await db_session.flush()
+
+    async def sell(quantity: str, kind: str) -> dict:
+        return await _write_tool(db_session, fix).ainvoke(
+            {
+                "idempotency_key": _key(),
+                "customer_name": "Ali",
+                "product_name": "Black Lawn",
+                "quantity": quantity,
+                "payment_kind": kind,
+            }
+        )
+
+    within = await sell("2", "udhaar")
+    assert "over_credit_limit_by" not in within
+    over = await sell("1", "udhaar")
+    assert over["status"] == "completed"
+    assert over["customer_balance"] == "2400.00"
+    assert over["credit_limit"] == "2000.00"
+    assert over["over_credit_limit_by"] == "400.00"
+    assert "over_credit_limit_by" not in await sell("1", "cash")
+
+
+@pytest.mark.asyncio
 async def test_tool_cash_walkin_sale(db_session: AsyncSession) -> None:
     fix = await _make_sale_shop(db_session)
     out = await _write_tool(db_session, fix).ainvoke(

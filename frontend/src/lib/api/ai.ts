@@ -28,6 +28,17 @@ export async function sendAiChat(message: string, threadId?: string | null): Pro
   });
 }
 
+export interface AiChatHistory {
+  status: AiChatStatus;
+  thread_id: string;
+  messages: { role: 'user' | 'assistant'; text: string }[];
+  interrupts: AiPendingAction[];
+}
+
+export async function getAiChat(threadId: string): Promise<AiChatHistory> {
+  return apiClient.get<AiChatHistory>(`/ai/chat/${encodeURIComponent(threadId)}`);
+}
+
 export async function resumeAiChat(threadId: string, decisions: AiHitlDecision[]): Promise<AiChatResponse> {
   return apiClient.post<AiChatResponse>('/ai/chat/resume', {
     thread_id: threadId,

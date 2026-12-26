@@ -4,7 +4,7 @@ Uses the current documented ``create_deep_agent`` API
 (deepagents 0.7.x, verified against the installed 0.7.19):
 
 * ``create_deep_agent(model=..., tools=..., system_prompt=...,
-  subagents=..., interrupt_on=..., checkpointer=...)``
+  interrupt_on=..., checkpointer=...)``
 * Human-in-the-loop via ``interrupt_on={"<tool>": True}`` plus a
   LangGraph checkpointer (``MemorySaver``), resumed with
   ``Command(resume={"decisions": [...]})`` on the same ``thread_id``
@@ -13,7 +13,6 @@ Uses the current documented ``create_deep_agent`` API
   ``app/ai/skills/kapraos-core/SKILL.md``), loaded from disk through
   ``FilesystemBackend`` and the ``skills=[...]`` argument — exactly the
   documented pattern.
-* One custom ``analytics`` subagent spec (read-only boundary).
 
 Conceptual flow::
 
@@ -25,18 +24,18 @@ from pathlib import Path
 from typing import Any
 
 from app.ai.config import get_ai_settings
-from app.ai.subagents.analytics import build_analytics_subagent_spec
 from app.ai.tools.business_reads import READ_TOOL_NAMES
 from app.ai.tools.expenses_write import RECORD_EXPENSE_TOOL_NAME
 from app.ai.tools.payments_write import RECORD_PAYMENT_TOOL_NAME
 from app.ai.tools.purchases_write import CREATE_PURCHASE_TOOL_NAME
-from app.ai.tools.registry import demo_side_effect, get_master_tools
+from app.ai.tools.registry import get_master_tools
 from app.ai.tools.returns_write import (
     CREATE_CUSTOMER_RETURN_TOOL_NAME,
     CREATE_SUPPLIER_RETURN_TOOL_NAME,
 )
 from app.ai.tools.sales_write import CREATE_SALE_TOOL_NAME
 from app.ai.tools.supplier_payments_write import RECORD_SUPPLIER_PAYMENT_TOOL_NAME
+from app.shop_time import shop_now
 
 MASTER_SYSTEM_PROMPT = """You are the KapraOS shop assistant. You help shopkeepers operate and understand their business using natural language.
 
@@ -47,7 +46,7 @@ Core rules:
 4. Never write raw SQL for transactional operations.
 5. Never directly mutate the database.
 6. Business mutations must go through approved domain tools/services.
-7. Read-only analytics may use the analytics subagent (SELECT-only, always filtered by shop_id).
+7. Answer reports and analytics questions only with the business read tools.
 8. Side-effecting operations (EXECUTE) require human approval (HITL) before running.
 9. Follow deterministic backend business rules (server-calculated totals, payment mapping, double-entry balance).
 10. Never perform accounting manipulation directly.
@@ -58,7 +57,7 @@ Core rules:
 Step 2 read capabilities (real shop data, read-only):
 - Answer sales/stock/khata/supplier/purchase/expense/catalog questions with the typed business read tools (get_sales_summary, get_inventory_status, get_customer_account_summary, get_supplier_account_summary, get_purchase_summary, get_expense_summary, get_product_or_catalog_info, get_dashboard_summary).
 - Understand fabric-retail language: khata, udhaar, cash, jama, baqi, gaz, meter, thaan, jora, suit, kapra, maal, bikri, kharid, supplier, customer.
-- Use concrete UTC date boundaries (YYYY-MM-DD) for ranges like today/yesterday/this week/this month/last month.
+- Work out concrete date boundaries (YYYY-MM-DD) from the current date given below for ranges like today/yesterday/this week/this month/last month.
 - When a tool reports ambiguity (multiple Ahmeds, multiple Black Lawn products), ask the shopkeeper which one they mean instead of guessing.
 - Explain results in plain shopkeeper language with Rs. amounts; never describe backend services, SQL, shop_id, or implementation details.
 """
@@ -187,6 +186,8 @@ Sale recording (Step 3 — single mutation `create_sale`, always HITL-approved):
    a stated partial (jama) = cash + paid_amount.
 10. After the result: report sale_id/invoice, total, paid/due in plain shopkeeper
     language. On ambiguous/not_found/error results, explain and ask — never invent.
+    If the result has over_credit_limit_by, also say what the customer now owes, their
+    credit limit and how much they are over it.
 11. Never pass shop_id (no such argument exists), never invent customer/product IDs.
 """
 
@@ -438,10 +439,9 @@ def create_backend() -> Any:
 
 
 def create_checkpointer() -> Any:
-    """Create the LangGraph checkpointer required for HITL.
+    """Create an in-memory checkpointer (tests and offline construction).
 
-    ``MemorySaver`` (in-memory) is correct for Step 1 / local dev; LangSmith
-    deployments configure a persistent checkpointer automatically.
+    The live app uses the PostgreSQL one from ``app.ai.checkpointing``.
     """
     from langgraph.checkpoint.memory import MemorySaver
 
@@ -496,9 +496,9 @@ def build_master_agent(
             ``include_hitl_demo=False``).
         backend: Filesystem backend for skill loading. ``"auto"`` creates
             one via :func:`create_backend` rooted at ``app/ai``.
-        include_hitl_demo: Attach the harmless ``demo_side_effect`` tool
-            with ``interrupt_on`` approval. Always True in Step 1 unless
-            the caller explicitly opts out.
+        include_hitl_demo: Attach the Step 1 demo tools (with approval on
+            ``demo_side_effect``). For tests only: the live chat and voice
+            entry points pass False so shopkeepers never see them.
         extra_tools: Step 2 tenant-bound business read tools
             (``build_read_tools(session, tenant)``). Appended after the
             demo tools; read tools never require HITL approval.
@@ -524,9 +524,7 @@ def build_master_agent(
     from deepagents import create_deep_agent
 
     resolved_model = resolve_model(model)
-    tools = get_master_tools()
-    if not include_hitl_demo:
-        tools = [t for t in tools if t.name != demo_side_effect.name]
+    tools = get_master_tools() if include_hitl_demo else []
     if extra_tools:
         tools = [*tools, *extra_tools]
     if write_tools:
@@ -556,7 +554,11 @@ def build_master_agent(
 
     resolved_backend = create_backend() if backend == "auto" else backend
 
-    system_prompt = MASTER_SYSTEM_PROMPT
+    now = shop_now()
+    system_prompt = (
+        MASTER_SYSTEM_PROMPT
+        + f"\nCurrent date in the shop: {now:%A} {now.date().isoformat()}.\n"
+    )
     if write_tools:
         present = {getattr(t, "name", "") for t in write_tools}
         if CREATE_SALE_TOOL_NAME in present:
@@ -579,7 +581,6 @@ def build_master_agent(
         model=resolved_model,
         tools=tools,
         system_prompt=system_prompt,
-        subagents=[build_analytics_subagent_spec()],
         backend=resolved_backend,
         skills=list(SKILLS_SOURCE_PATHS),
         interrupt_on=interrupt_on,

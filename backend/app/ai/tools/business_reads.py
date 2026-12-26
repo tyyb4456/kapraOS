@@ -70,7 +70,7 @@ def build_read_tools(session: AsyncSession, tenant: TenantContext) -> list[BaseT
     async def get_sales_summary(
         start_date: str | None = None, end_date: str | None = None
     ) -> dict:
-        """Summarize sales for a date range (UTC, YYYY-MM-DD).
+        """Summarize sales for a date range (shop-local, YYYY-MM-DD).
 
         Use for questions like 'Aaj kitni sale hui?', 'Aaj ki total sale
         kitni hai?', 'Is month ki sales kitni hain?', 'Kal kitni sale hui?'.
@@ -230,7 +230,7 @@ def build_read_tools(session: AsyncSession, tenant: TenantContext) -> list[BaseT
     async def get_purchase_summary(
         start_date: str | None = None, end_date: str | None = None
     ) -> dict:
-        """Summarize supplier purchases for a date range (UTC, YYYY-MM-DD).
+        """Summarize supplier purchases for a date range (shop-local, YYYY-MM-DD).
 
         Use for 'Is month kitni purchases hui hain?', 'Aaj kitni purchase
         hui?'. Returns total_purchase_amount, purchase_count, paid_amount,
@@ -254,7 +254,7 @@ def build_read_tools(session: AsyncSession, tenant: TenantContext) -> list[BaseT
         end_date: str | None = None,
         category: str | None = None,
     ) -> dict:
-        """Summarize operating expenses for a date range (UTC, YYYY-MM-DD).
+        """Summarize operating expenses for a date range (shop-local, YYYY-MM-DD).
 
         Use for 'Is month ke expenses kitne hain?', 'Aaj kitna expense hua?',
         'Rent par kitna kharch hua?'. Optional category filter (rent, salary,
@@ -292,7 +292,7 @@ def build_read_tools(session: AsyncSession, tenant: TenantContext) -> list[BaseT
 
     @tool
     async def get_dashboard_summary() -> dict:
-        """Summarize today's business (UTC): sales, purchases, khata totals.
+        """Summarize today's business: sales, purchases, khata totals.
 
         Use for 'Aaj business ka kya haal hai?', 'Aaj ka summary do.'.
         Reuses the reporting dashboard service.

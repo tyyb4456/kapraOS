@@ -15,9 +15,8 @@ The accounting itself lives in `app.services.accounting` and is reused, not
 reimplemented: this module decides *whether* an expense is valid, the accounting
 service decides what a valid expense means in the ledger.
 
-Posted expenses are immutable in V1 (`step_10_desc.md` sections 16 and 37):
-there is no reversal/void workflow, so there is deliberately no update or delete
-function here. Nothing in this module commits - the caller owns the transaction.
+Editing or deleting an expense reverses its ledger group instead of erasing it.
+Nothing in this module commits - the caller owns the transaction.
 """
 
 import uuid
@@ -213,13 +212,15 @@ async def list_expenses(
     shop_id: uuid.UUID,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
+    category: ExpenseCategory | None = None,
+    search: str | None = None,
     limit: int | None = None,
     offset: int = 0,
 ) -> ExpenseList:
     """List a shop's expenses, newest first.
 
     Both dates are inclusive and filter on `expense_date` (the business date),
-    not `created_at`. `total` counts the filtered window ignoring pagination so
+    not `created_at`. `search` matches the description. `total` counts the filtered window ignoring pagination so
     a caller can page through it.
     """
 
@@ -237,6 +238,10 @@ async def list_expenses(
         base = base.where(Expense.expense_date >= start_date)
     if end_date is not None:
         base = base.where(Expense.expense_date <= end_date)
+    if category is not None:
+        base = base.where(Expense.category == category)
+    if search:
+        base = base.where(Expense.description.icontains(search, autoescape=True))
 
     total = (
         await session.execute(select(func.count()).select_from(base.subquery()))
@@ -266,7 +271,7 @@ async def update_expense(
     """Edit an expense, reposting its ledger group when money moves.
 
     Description/expense_date edits only touch the row. A category, amount or
-    payment-method change deletes the old EXPENSE posting and writes a new
+    payment-method change reverses the old EXPENSE posting and writes a new
     one in the same transaction, so the P&L never shows a half-edited
     expense. `description` uses a sentinel: omit it to leave it alone, pass
     None to clear it.
@@ -300,13 +305,7 @@ async def update_expense(
     await session.flush()
 
     if repost:
-        await accounting_service.delete_postings_for_reference(
-            session,
-            shop_id=shop_id,
-            reference_id=expense.id,
-            reference_types=[accounting_service.REFERENCE_EXPENSE],
-        )
-        await accounting_service.post_expense(session, expense=expense)
+        await accounting_service.post_expense(session, expense=expense, replace=True)
 
     return expense
 
@@ -314,13 +313,16 @@ async def update_expense(
 async def delete_expense(
     session: AsyncSession, *, shop_id: uuid.UUID, expense_id: uuid.UUID
 ) -> None:
-    """Void an expense: drop its EXPENSE ledger group and delete the row."""
+    """Void an expense: reverse its EXPENSE ledger group and delete the row."""
 
     expense = await _get_expense_for_update(
         session, shop_id=shop_id, expense_id=expense_id
     )
-    await accounting_service.delete_postings_for_reference(
-        session, shop_id=shop_id, reference_id=expense.id
+    await accounting_service.reverse_postings(
+        session,
+        shop_id=shop_id,
+        reference_id=expense.id,
+        description=f"Reversal: {expense.category.value} expense deleted",
     )
     await session.delete(expense)
     await session.flush()

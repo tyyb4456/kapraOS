@@ -19,22 +19,19 @@ Step 10 posts COGS (from the historical `SaleItem.cost_price`) and expenses, so
 `ledger_entries`. The historical `SaleItem.cost_price` is now only the *source*
 used to create the COGS posting, never the reporting source.
 
-One V1 limitation is surfaced rather than hidden: inventory has no
-reorder/minimum-stock field, so low stock is unavailable and is reported via an
-explicit flag instead of a fabricated number.
+Low stock uses the same rule as `GET /inventory?low_stock=true`, so the
+dashboard count always matches that list.
 
-Money is `Decimal` throughout, quantized to NUMERIC(14,2). "Today" is the
-current UTC calendar day - the project has no configured shop timezone
-(`app.config.Settings`), so no timezone subsystem is invented here.
+Money is `Decimal` throughout, quantized to NUMERIC(14,2). Calendar days
+follow the shop timezone (`app.shop_time`).
 """
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import func, select
-from sqlalchemy import text as sa_text
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.account import Account, AccountType
@@ -48,6 +45,7 @@ from app.services import payables as payables_service
 from app.services import receivables as receivables_service
 from app.services.accounting import COST_OF_GOODS_SOLD, _normal_balance
 from app.services.receivables import QUALIFYING_SALE_STATUSES
+from app.shop_time import day_start, in_shop_time, shop_now, shop_zone
 
 _MONEY_SCALE = Decimal("0.01")
 _ZERO = Decimal("0.00")
@@ -137,6 +135,7 @@ class BalanceSheet:
     rows: tuple[BalanceSheetRow, ...]
     total_assets: Decimal
     total_liabilities: Decimal
+    accumulated_earnings: Decimal
     total_equity: Decimal
     total_liabilities_and_equity: Decimal
     difference: Decimal
@@ -203,12 +202,12 @@ def resolve_period_bounds(
 ) -> tuple[datetime | None, datetime | None]:
     """Map a Reports-page period key to an inclusive ``(start, end)`` window.
 
-    Supported keys (all in UTC, end is always ``now``):
+    Supported keys (all in shop time, end is always ``now``):
 
-    * ``today``      -> today's 00:00 UTC to now
-    * ``this_week``  -> Monday 00:00 UTC to now
-    * ``this_month`` -> 1st of month 00:00 UTC to now
-    * ``this_year``  -> Pakistan fiscal year (1 July 00:00 UTC) to now
+    * ``today``      -> today's 00:00 to now
+    * ``this_week``  -> Monday 00:00 to now
+    * ``this_month`` -> 1st of month 00:00 to now
+    * ``this_year``  -> Pakistan fiscal year (1 July 00:00) to now
     * ``all`` / ``None`` -> ``(None, None)`` (entire history)
 
     Unknown keys fall back to ``this_month`` so a stale client can never
@@ -218,29 +217,21 @@ def resolve_period_bounds(
     if period is None or period == "all":
         return None, None
 
-    current = now or datetime.now(timezone.utc)
-    if current.tzinfo is None:
-        current = current.replace(tzinfo=timezone.utc)
+    current = in_shop_time(now) if now is not None else shop_now()
+    today = current.date()
 
     if period == "today":
-        start = datetime.combine(current.date(), time.min, tzinfo=timezone.utc)
-        return start, current
+        return day_start(today), current
     if period == "this_week":
-        monday = current.date() - timedelta(days=current.weekday())
-        start = datetime.combine(monday, time.min, tzinfo=timezone.utc)
-        return start, current
+        return day_start(today - timedelta(days=today.weekday())), current
     if period == "this_year":
         # Pakistan fiscal year runs 1 July - 30 June.
         fiscal_start_year = (
             current.year if current.month >= 7 else current.year - 1
         )
-        start = datetime(
-            fiscal_start_year, 7, 1, 0, 0, tzinfo=timezone.utc
-        )
-        return start, current
+        return day_start(date(fiscal_start_year, 7, 1)), current
     # Default: "this_month" (and any unknown key for forward-compat).
-    start = datetime(current.year, current.month, 1, 0, 0, tzinfo=timezone.utc)
-    return start, current
+    return day_start(today.replace(day=1)), current
 
 
 def _money(value: Decimal | int | None) -> Decimal:
@@ -503,10 +494,11 @@ async def get_balance_sheet(
 ) -> BalanceSheet:
     """Assets, liabilities and equity from ledger account balances.
 
-    Only ASSET / LIABILITY / EQUITY accounts participate. Revenue and expense
-    accounts are not yet closed into equity (there are no closing entries in
-    V1), so `difference` is surfaced rather than hidden: reporting does not
-    invent balancing entries.
+    Only ASSET / LIABILITY / EQUITY accounts appear as rows. V1 posts no
+    closing entries, so all profit or loss up to `end_date` (REVENUE minus
+    EXPENSE balances) is reported as `accumulated_earnings` and included in
+    `total_equity`. `difference` is therefore a real check: anything other
+    than zero means the ledger itself is out of balance.
     """
 
     accounts = await _load_accounts(session, shop_id)
@@ -516,16 +508,14 @@ async def get_balance_sheet(
     total_assets = _ZERO
     total_liabilities = _ZERO
     total_equity = _ZERO
+    accumulated_earnings = _ZERO
 
     for account in accounts:
-        if account.account_type not in (
-            AccountType.ASSET,
-            AccountType.LIABILITY,
-            AccountType.EQUITY,
-        ):
+        debit, credit = closing.get(account.id, (_ZERO, _ZERO))
+        if account.account_type in (AccountType.REVENUE, AccountType.EXPENSE):
+            accumulated_earnings += _money(credit) - _money(debit)
             continue
 
-        debit, credit = closing.get(account.id, (_ZERO, _ZERO))
         balance = _money(
             _normal_balance(account.account_type, debit, credit)
         )
@@ -549,7 +539,8 @@ async def get_balance_sheet(
 
     total_assets = _money(total_assets)
     total_liabilities = _money(total_liabilities)
-    total_equity = _money(total_equity)
+    accumulated_earnings = _money(accumulated_earnings)
+    total_equity = _money(total_equity + accumulated_earnings)
     total_liabilities_and_equity = _money(total_liabilities + total_equity)
 
     return BalanceSheet(
@@ -557,6 +548,7 @@ async def get_balance_sheet(
         rows=tuple(rows),
         total_assets=total_assets,
         total_liabilities=total_liabilities,
+        accumulated_earnings=accumulated_earnings,
         total_equity=total_equity,
         total_liabilities_and_equity=total_liabilities_and_equity,
         difference=_money(total_assets - total_liabilities_and_equity),
@@ -566,17 +558,16 @@ async def get_balance_sheet(
 async def get_dashboard_summary(
     session: AsyncSession, *, shop_id: uuid.UUID
 ) -> DashboardSummary:
-    """Business overview for the current UTC day.
+    """Business overview for the current shop day.
 
     Read-only and derived: sales/purchases/payments come straight from the
     operational tables, receivables/payables reuse the Step 6/7 services, and
-    inventory value is `quantity x weighted_average_cost`. Low stock is not
-    reported because the schema has no reorder/minimum-stock field.
+    inventory value is `quantity x weighted_average_cost`.
     """
 
-    now = datetime.now(timezone.utc)
-    day_start = datetime.combine(now.date(), time.min, tzinfo=timezone.utc)
-    day_end = day_start + timedelta(days=1)
+    today = shop_now().date()
+    start = day_start(today)
+    end = day_start(today + timedelta(days=1))
 
     sales_row = (
         await session.execute(
@@ -586,17 +577,21 @@ async def get_dashboard_summary(
             ).where(
                 Sale.shop_id == shop_id,
                 Sale.status.in_(QUALIFYING_SALE_STATUSES),
-                Sale.created_at >= day_start,
-                Sale.created_at < day_end,
+                Sale.created_at >= start,
+                Sale.created_at < end,
             )
         )
     ).one()
 
+    # Profit uses ledger revenue, like the P&L. Correcting an older sale today
+    # reverses its revenue and its cost today; mixing ledger cost with the
+    # sales table would count only half of that correction.
+    revenue_today = await _revenue_for_period(session, shop_id, start, end)
     cogs_today = await _expense_activity_for_period(
-        session, shop_id, day_start, day_end, include_cogs=True
+        session, shop_id, start, end, include_cogs=True
     )
     expenses_today = await _expense_activity_for_period(
-        session, shop_id, day_start, day_end, include_cogs=False
+        session, shop_id, start, end, include_cogs=False
     )
 
     payments_row = (
@@ -608,8 +603,8 @@ async def get_dashboard_summary(
                 Payment.shop_id == shop_id,
                 Payment.supplier_id.is_(None),
                 Payment.purchase_id.is_(None),
-                Payment.created_at >= day_start,
-                Payment.created_at < day_end,
+                Payment.created_at >= start,
+                Payment.created_at < end,
             )
         )
     ).one()
@@ -621,8 +616,8 @@ async def get_dashboard_summary(
                 func.count(Purchase.id),
             ).where(
                 Purchase.shop_id == shop_id,
-                Purchase.created_at >= day_start,
-                Purchase.created_at < day_end,
+                Purchase.created_at >= start,
+                Purchase.created_at < end,
             )
         )
     ).one()
@@ -644,6 +639,24 @@ async def get_dashboard_summary(
         )
     ).one()
 
+    # Same rule as GET /inventory?low_stock=true: at or below the reorder
+    # level, or (when none is set) nothing sellable beyond a single unit.
+    # Variants that never had stock count as zero.
+    quantity = func.coalesce(Inventory.quantity, 0)
+    reorder_level = func.coalesce(Inventory.reorder_level, 0)
+    threshold = case(
+        (reorder_level > 0, reorder_level),
+        else_=func.coalesce(Inventory.reserved_quantity, 0) + 1,
+    )
+    low_stock_count = (
+        await session.execute(
+            select(func.count(ProductVariant.id))
+            .select_from(ProductVariant)
+            .outerjoin(Inventory, Inventory.variant_id == ProductVariant.id)
+            .where(ProductVariant.shop_id == shop_id, quantity <= threshold)
+        )
+    ).scalar_one()
+
     receivables = await receivables_service.get_total_outstanding(
         session, shop_id=shop_id
     )
@@ -654,8 +667,6 @@ async def get_dashboard_summary(
     today_sales = _money(sales_row[0])
 
     # Returns created today (any original sale) reduce today's net sales.
-    # COGS/expenses above are already ledger-net (they include SALE_RETURN
-    # reversals), so profits must use net sales to stay consistent.
     from app.models.returns import SaleReturn as _SaleReturn
 
     returns_row = (
@@ -667,8 +678,8 @@ async def get_dashboard_summary(
                 func.count(_SaleReturn.id),
             ).where(
                 _SaleReturn.shop_id == shop_id,
-                _SaleReturn.created_at >= day_start,
-                _SaleReturn.created_at < day_end,
+                _SaleReturn.created_at >= start,
+                _SaleReturn.created_at < end,
             )
         )
     ).one()
@@ -692,8 +703,8 @@ async def get_dashboard_summary(
                 func.count(_PurchaseReturn.id),
             ).where(
                 _PurchaseReturn.shop_id == shop_id,
-                _PurchaseReturn.created_at >= day_start,
-                _PurchaseReturn.created_at < day_end,
+                _PurchaseReturn.created_at >= start,
+                _PurchaseReturn.created_at < end,
             )
         )
     ).one()
@@ -703,7 +714,7 @@ async def get_dashboard_summary(
     today_net_purchases = _money(today_purchases_gross - today_purchase_returns_total)
 
     return DashboardSummary(
-        as_of=now,
+        as_of=shop_now(),
         today_sales=today_sales,
         today_sales_count=int(sales_row[1]),
         today_returns_total=today_returns_total,
@@ -720,22 +731,21 @@ async def get_dashboard_summary(
         today_purchase_returns_count=today_purchase_returns_count,
         today_net_purchases=today_net_purchases,
         today_cogs=cogs_today,
-        today_gross_profit=_money(today_net_sales - cogs_today),
+        today_gross_profit=_money(revenue_today - cogs_today),
         today_expenses=expenses_today,
-        today_net_profit=_money(today_net_sales - cogs_today - expenses_today),
+        today_net_profit=_money(revenue_today - cogs_today - expenses_today),
         receivables_outstanding=receivables,
         payables_outstanding=payables,
         inventory_quantity=Decimal(inventory_row[0]),
         inventory_estimated_value=_money(inventory_row[1]),
-        low_stock_variant_count=None,
-        low_stock_available=False,
+        low_stock_variant_count=int(low_stock_count),
+        low_stock_available=True,
         notes=(
-            "Today is the current UTC calendar day; no shop timezone is "
-            "configured yet.",
+            f"Today is the current calendar day in {shop_zone().key}.",
             "Payments received counts all non-supplier payments, including "
             "POS sale payments.",
-            "Low-stock reporting is unavailable: inventory has no "
-            "reorder/minimum-stock field.",
+            "Profit is ledger-based: correcting an older document today "
+            "changes today's profit, not today's sales.",
         ),
     )
 
@@ -842,10 +852,10 @@ def _resolve_trend_granularity(span_days: int, granularity: str | None) -> str:
 def _trend_bucket_starts(
     start: datetime, end: datetime, granularity: str
 ) -> list[datetime]:
-    """UTC-aligned bucket boundaries covering `[start, end]`."""
+    """Shop-time bucket boundaries covering `[start, end]` (shop-time input)."""
 
     if granularity == "day":
-        current = datetime.combine(start.date(), time.min, tzinfo=timezone.utc)
+        current = day_start(start.date())
         step = timedelta(days=1)
         starts = []
         while current <= end:
@@ -854,14 +864,14 @@ def _trend_bucket_starts(
         return starts
     if granularity == "week":
         monday = start.date() - timedelta(days=start.weekday())
-        current = datetime.combine(monday, time.min, tzinfo=timezone.utc)
+        current = day_start(monday)
         starts = []
         while current <= end:
             starts.append(current)
             current += timedelta(days=7)
         return starts
     # month
-    current = datetime(start.year, start.month, 1, 0, 0, tzinfo=timezone.utc)
+    current = day_start(start.date().replace(day=1))
     starts = []
     while current <= end:
         starts.append(current)
@@ -870,7 +880,7 @@ def _trend_bucket_starts(
             year, month = year + 1, 1
         else:
             month += 1
-        current = datetime(year, month, 1, 0, 0, tzinfo=timezone.utc)
+        current = day_start(date(year, month, 1))
     return starts
 
 
@@ -884,20 +894,19 @@ async def get_sales_trend(
 ) -> SalesTrend:
     """Bucketed revenue/COGS/expenses/profit plus order counts.
 
-    Defaults to the last 30 UTC days when no dates are given. Bucketing is
-    done in UTC with ``date_trunc`` so every row lands in exactly one bucket;
+    Defaults to the last 30 shop days when no dates are given. Bucketing is
+    done in shop time with ``date_trunc`` so every row lands in exactly one bucket;
     empty buckets are returned as zeros so charts never have gaps.
     """
 
-    now = datetime.now(timezone.utc)
-    end = end_date or now
-    start = start_date or (now - timedelta(days=29)).replace(
-        hour=0, minute=0, second=0, microsecond=0
+    now = shop_now()
+    zone = shop_zone()
+    end = in_shop_time(end_date) if end_date is not None else now
+    start = (
+        in_shop_time(start_date)
+        if start_date is not None
+        else day_start(now.date() - timedelta(days=29))
     )
-    if start.tzinfo is None:
-        start = start.replace(tzinfo=timezone.utc)
-    if end.tzinfo is None:
-        end = end.replace(tzinfo=timezone.utc)
     _validate_range(start, end)
     if (end - start).days > _MAX_TREND_DAYS:
         raise InvalidReportRangeError(
@@ -909,10 +918,9 @@ async def get_sales_trend(
     bucket_starts = _trend_bucket_starts(start, end, gran)
     bucket_keys = {b: b for b in bucket_starts}
 
-    # `created_at` is timestamptz; convert to a UTC wall-clock timestamp
+    # `created_at` is timestamptz; convert to a shop wall-clock timestamp
     # before truncating so buckets are stable regardless of DB timezone.
-    utc_ts = LedgerEntry.created_at.op("AT TIME ZONE")(sa_text("'UTC'"))
-    bucket_expr = func.date_trunc(gran, utc_ts)
+    bucket_expr = func.date_trunc(gran, func.timezone(zone.key, LedgerEntry.created_at))
 
     async def _money_by_bucket(
         account_filter,
@@ -938,7 +946,7 @@ async def get_sales_trend(
         out: dict[datetime, Decimal] = {}
         for row in (await session.execute(statement)).all():
             naive, credit, debit = row[0], _money(row[1]), _money(row[2])
-            key = naive.replace(tzinfo=timezone.utc)
+            key = naive.replace(tzinfo=zone)
             amount = _money(credit - debit) if revenue_style else _money(
                 debit - credit
             )
@@ -959,11 +967,10 @@ async def get_sales_trend(
         revenue_style=False,
     )
 
-    sale_utc_ts = Sale.created_at.op("AT TIME ZONE")(sa_text("'UTC'"))
     # One shared expression object: Postgres matches SELECT and GROUP BY
     # positionally, and two separately-built `date_trunc` calls get distinct
     # bind params ($1 vs $6) which breaks the GROUP BY.
-    sale_bucket_expr = func.date_trunc(gran, sale_utc_ts)
+    sale_bucket_expr = func.date_trunc(gran, func.timezone(zone.key, Sale.created_at))
     sale_statement = (
         select(
             sale_bucket_expr,
@@ -980,7 +987,7 @@ async def get_sales_trend(
     )
     sales_map: dict[datetime, tuple[int, Decimal]] = {}
     for row in (await session.execute(sale_statement)).all():
-        key = row[0].replace(tzinfo=timezone.utc)
+        key = row[0].replace(tzinfo=zone)
         sales_map[key] = (int(row[1]), _money(row[2]))
 
     buckets: list[TrendBucket] = []

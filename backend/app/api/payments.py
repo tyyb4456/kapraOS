@@ -87,8 +87,9 @@ async def void_payment(
     # cached paid_amount never drifts from the remaining Payment rows. The
     # document row is locked too, so the decrement can't race a concurrent
     # settlement against the same sale/purchase.
+    voided_sale: Sale | None = None
     if payment.sale_id is not None:
-        sale = (await db.execute(
+        voided_sale = sale = (await db.execute(
             select(Sale)
             .where(Sale.id == payment.sale_id, Sale.shop_id == shop_id)
             .with_for_update()
@@ -116,10 +117,19 @@ async def void_payment(
                 Decimal("0"), purchase.paid_amount - payment.amount
             )
 
-    await accounting_service.delete_postings_for_reference(
-        session=db, shop_id=shop_id, reference_id=payment.id
+    await accounting_service.reverse_postings(
+        db,
+        shop_id=shop_id,
+        reference_id=payment.id,
+        description="Reversal: payment deleted",
     )
     await db.delete(payment)
+    await db.flush()
+    if voided_sale is not None:
+        # A payment taken at the counter has no ledger group of its own: it is
+        # part of the sale's. Re-post so that amount moves from cash to due.
+        # For a separately posted khata payment this changes nothing.
+        await accounting_service.post_sale(db, sale=voided_sale, replace=True)
     await db.commit()
     await cache_service.after_payment_void_committed(
         shop_id, customer_id=void_customer_id, supplier_id=void_supplier_id

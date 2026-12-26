@@ -11,7 +11,6 @@ Hard rules enforced here and in tests:
 * No tool takes ``shop_id`` as an argument.
 * No tool performs ``session.add / session.delete`` or any raw-SQL write.
   ``assert_no_db_mutation_tools`` guards this.
-* The analytics subagent receives zero tools (see ``app.ai.subagents``).
 """
 
 from langchain_core.tools import BaseTool, tool
@@ -97,11 +96,6 @@ def get_master_tools_with_reads(session: object, tenant: object) -> list[BaseToo
 def get_read_tool_names() -> tuple[str, ...]:
     """Names of the Step 2 business read tools (explicit registry)."""
     return READ_TOOL_NAMES
-
-
-def get_analytics_tools() -> list[BaseTool]:
-    """Tools exposed to the analytics subagent: none (read-only boundary)."""
-    return []
 
 
 # Tool-name fragments that must never appear in the Step 1 registry.

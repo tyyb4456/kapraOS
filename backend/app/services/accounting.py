@@ -206,6 +206,7 @@ class LedgerLine:
     running_balance: Decimal
     reference_type: str
     reference_id: uuid.UUID
+    is_reversal: bool
 
 
 @dataclass(frozen=True)
@@ -291,6 +292,58 @@ def _expense_account_code(category: ExpenseCategory) -> str:
         ) from exc
 
 
+async def _latest_group(
+    session: AsyncSession,
+    *,
+    shop_id: uuid.UUID,
+    reference_type: str,
+    reference_id: uuid.UUID,
+) -> tuple[int, list[LedgerEntry]]:
+    """Latest revision number of a group and its lines, if still in effect.
+
+    Returns `(-1, [])` when never posted, and no lines when the latest
+    revision is a reversal.
+    """
+
+    rows = (
+        await session.execute(
+            select(LedgerEntry).where(
+                LedgerEntry.shop_id == shop_id,
+                LedgerEntry.reference_type == reference_type,
+                LedgerEntry.reference_id == reference_id,
+            )
+        )
+    ).scalars().all()
+    if not rows:
+        return -1, []
+    latest = max(row.revision for row in rows)
+    return latest, [
+        row for row in rows if row.revision == latest and not row.is_reversal
+    ]
+
+
+def _add_reversal(
+    session: AsyncSession,
+    active: list[LedgerEntry],
+    revision: int,
+    description: str,
+) -> None:
+    """Append the mirror image of `active`: debits and credits swapped."""
+    for row in active:
+        session.add(
+            LedgerEntry(
+                shop_id=row.shop_id,
+                account_id=row.account_id,
+                debit=row.credit,
+                credit=row.debit,
+                reference_type=row.reference_type,
+                reference_id=row.reference_id,
+                revision=revision,
+                description=description[:300],
+            )
+        )
+
+
 async def _post_group(
     session: AsyncSession,
     *,
@@ -298,6 +351,7 @@ async def _post_group(
     reference_type: str,
     reference_id: uuid.UUID,
     lines: list[tuple[uuid.UUID, Decimal, Decimal, str | None]],
+    replace: bool = False,
 ) -> list[LedgerEntry]:
     """Persist one balanced posting group, or no-op if already posted.
 
@@ -310,18 +364,24 @@ async def _post_group(
     If the reference already has ledger rows, the group is considered posted
     and nothing new is written - that is what makes posting idempotent without
     a mutable `posted` flag on the source document.
+
+    `replace=True` is for edited documents: when `lines` differ from what is
+    currently posted, the old group is reversed and the new one appended (no
+    lines means only the reversal). An edit that moves no money writes nothing.
     """
 
-    already = (
-        await session.execute(
-            select(LedgerEntry.id).where(
-                LedgerEntry.shop_id == shop_id,
-                LedgerEntry.reference_type == reference_type,
-                LedgerEntry.reference_id == reference_id,
-            )
-        )
-    ).first()
-    if already is not None:
+    revision, active = await _latest_group(
+        session,
+        shop_id=shop_id,
+        reference_type=reference_type,
+        reference_id=reference_id,
+    )
+    if revision >= 0 and not replace:
+        return []
+    if active and {(e.account_id, e.debit, e.credit) for e in active} == {
+        (account_id, _money(debit), _money(credit))
+        for account_id, debit, credit, _description in lines
+    }:
         return []
 
     total_debit = _ZERO
@@ -350,6 +410,10 @@ async def _post_group(
             f"(debits {total_debit} != credits {total_credit})"
         )
 
+    if active:
+        revision += 1
+        _add_reversal(session, active, revision, "Reversal: document edited")
+
     entries: list[LedgerEntry] = []
     for account_id, debit, credit, description in lines:
         entry = LedgerEntry(
@@ -359,6 +423,7 @@ async def _post_group(
             credit=_money(credit),
             reference_type=reference_type,
             reference_id=reference_id,
+            revision=revision + 1,
             description=description,
         )
         session.add(entry)
@@ -369,13 +434,22 @@ async def _post_group(
 
 
 async def post_sale(
-    session: AsyncSession, *, sale: Sale, description: str | None = None
+    session: AsyncSession,
+    *,
+    sale: Sale,
+    description: str | None = None,
+    replace: bool = False,
 ) -> list[LedgerEntry]:
     """Post a sale: cash/bank for what was paid, AR for the rest, revenue out.
 
         Debit   Cash / Bank           paid
         Debit   Accounts Receivable   due
         Credit  Sales Revenue         total
+
+    Khata payments allocated to the sale later have their own
+    CUSTOMER_PAYMENT group, so here they still count as due; otherwise
+    re-posting an edited sale would book that cash twice.
+    `replace=True` re-posts an edited sale (see `_post_group`).
     """
 
     accounts = await ensure_system_accounts(session, shop_id=sale.shop_id)
@@ -386,12 +460,16 @@ async def post_sale(
 
     total = _money(sale.total)
     if total <= 0:
-        return []
+        return await _post_group(
+            session,
+            shop_id=sale.shop_id,
+            reference_type=REFERENCE_SALE,
+            reference_id=sale.id,
+            lines=[],
+            replace=replace,
+        )
 
-    paid = _money(sale.paid_amount)
-    due = _money(total - paid)
-
-    payments = (
+    all_payments = (
         await session.execute(
             select(Payment).where(
                 Payment.shop_id == sale.shop_id,
@@ -399,6 +477,24 @@ async def post_sale(
             )
         )
     ).scalars().all()
+    posted_separately = set(
+        (
+            await session.execute(
+                select(LedgerEntry.reference_id).where(
+                    LedgerEntry.shop_id == sale.shop_id,
+                    LedgerEntry.reference_type == REFERENCE_CUSTOMER_PAYMENT,
+                    LedgerEntry.reference_id.in_([p.id for p in all_payments]),
+                )
+            )
+        ).scalars()
+    )
+    payments = [p for p in all_payments if p.id not in posted_separately]
+    settled_later = sum(
+        (_money(p.amount) for p in all_payments if p.id in posted_separately),
+        start=_ZERO,
+    )
+    paid = _money(sale.paid_amount) - settled_later
+    due = _money(total - paid)
 
     by_account: dict[uuid.UUID, Decimal] = {}
     for payment in payments:
@@ -425,11 +521,16 @@ async def post_sale(
         reference_type=REFERENCE_SALE,
         reference_id=sale.id,
         lines=lines,
+        replace=replace,
     )
 
 
 async def post_cogs(
-    session: AsyncSession, *, sale: Sale, description: str | None = None
+    session: AsyncSession,
+    *,
+    sale: Sale,
+    description: str | None = None,
+    replace: bool = False,
 ) -> list[LedgerEntry]:
     """Post the cost of a sale: stock value out, COGS up.
 
@@ -475,19 +576,19 @@ async def post_cogs(
         )
     ).scalar()
     cogs = _money(row)
-    if cogs <= 0:
-        return []
-
-    lines = [
-        (cogs_account.id, cogs, _ZERO, description),
-        (inventory.id, _ZERO, cogs, description),
-    ]
+    lines: list[tuple[uuid.UUID, Decimal, Decimal, str | None]] = []
+    if cogs > 0:
+        lines = [
+            (cogs_account.id, cogs, _ZERO, description),
+            (inventory.id, _ZERO, cogs, description),
+        ]
     return await _post_group(
         session,
         shop_id=sale.shop_id,
         reference_type=REFERENCE_SALE_COGS,
         reference_id=sale.id,
         lines=lines,
+        replace=replace,
     )
 
 
@@ -644,7 +745,11 @@ async def post_purchase_return(
 
 
 async def post_expense(
-    session: AsyncSession, *, expense: Expense, description: str | None = None
+    session: AsyncSession,
+    *,
+    expense: Expense,
+    description: str | None = None,
+    replace: bool = False,
 ) -> list[LedgerEntry]:
     """Post an immediate-payment expense.
 
@@ -677,6 +782,7 @@ async def post_expense(
         reference_type=REFERENCE_EXPENSE,
         reference_id=expense.id,
         lines=lines,
+        replace=replace,
     )
 
 
@@ -728,7 +834,11 @@ async def post_opening_inventory(
 
 
 async def post_purchase(
-    session: AsyncSession, *, purchase: Purchase, description: str | None = None
+    session: AsyncSession,
+    *,
+    purchase: Purchase,
+    description: str | None = None,
+    replace: bool = False,
 ) -> list[LedgerEntry]:
     """Post a purchase: stock in, payable up.
 
@@ -744,19 +854,19 @@ async def post_purchase(
     payable = accounts[ACCOUNTS_PAYABLE]
 
     total = _money(purchase.total)
-    if total <= 0:
-        return []
-
-    lines = [
-        (inventory.id, total, _ZERO, description),
-        (payable.id, _ZERO, total, description),
-    ]
+    lines: list[tuple[uuid.UUID, Decimal, Decimal, str | None]] = []
+    if total > 0:
+        lines = [
+            (inventory.id, total, _ZERO, description),
+            (payable.id, _ZERO, total, description),
+        ]
     return await _post_group(
         session,
         shop_id=purchase.shop_id,
         reference_type=REFERENCE_PURCHASE,
         reference_id=purchase.id,
         lines=lines,
+        replace=replace,
     )
 
 
@@ -816,63 +926,43 @@ async def post_supplier_payment(
     )
 
 
-async def delete_posting(
+async def reverse_postings(
     session: AsyncSession,
     *,
     shop_id: uuid.UUID,
-    reference_type: str,
     reference_id: uuid.UUID,
+    description: str,
 ) -> int:
-    """Delete one posting group (all its ledger lines).
+    """Cancel every active ledger group that points at `reference_id`.
 
-    Used by update/delete flows: an edit deletes the old group and reposts,
-    a void deletes every group belonging to the voided document. Returns the
-    number of rows removed. Tenant-scoped by `shop_id`, so a shop can never
-    delete another shop's ledger lines.
+    Used when a document is deleted. The original lines stay and an opposite
+    group dated now is appended, so past periods keep the figures they already
+    reported. Returns the number of groups reversed; safe to repeat.
     """
 
-    rows = (
+    reference_types = (
         await session.execute(
-            select(LedgerEntry).where(
+            select(LedgerEntry.reference_type)
+            .where(
                 LedgerEntry.shop_id == shop_id,
-                LedgerEntry.reference_type == reference_type,
                 LedgerEntry.reference_id == reference_id,
             )
+            .distinct()
         )
     ).scalars().all()
-    for entry in rows:
-        await session.delete(entry)
-    if rows:
-        await session.flush()
-    return len(rows)
-
-
-async def delete_postings_for_reference(
-    session: AsyncSession,
-    *,
-    shop_id: uuid.UUID,
-    reference_id: uuid.UUID,
-    reference_types: list[str] | None = None,
-) -> int:
-    """Delete every ledger group that points at `reference_id`.
-
-    Used when voiding a sale/purchase/payment: the document id may own
-    several groups (e.g. SALE + SALE_COGS + SALE_RETURN). When
-    `reference_types` is given only those groups are removed.
-    """
-
-    stmt = select(LedgerEntry).where(
-        LedgerEntry.shop_id == shop_id,
-        LedgerEntry.reference_id == reference_id,
-    )
-    if reference_types:
-        stmt = stmt.where(LedgerEntry.reference_type.in_(reference_types))
-    rows = (await session.execute(stmt)).scalars().all()
-    for entry in rows:
-        await session.delete(entry)
-    if rows:
-        await session.flush()
-    return len(rows)
+    reversed_groups = 0
+    for reference_type in sorted(reference_types):
+        revision, active = await _latest_group(
+            session,
+            shop_id=shop_id,
+            reference_type=reference_type,
+            reference_id=reference_id,
+        )
+        if active:
+            _add_reversal(session, active, revision + 1, description)
+            reversed_groups += 1
+    await session.flush()
+    return reversed_groups
 
 
 async def list_accounts(
@@ -969,7 +1059,7 @@ async def get_account_ledger(
 ) -> AccountLedger:
     """Return one account's ledger with running balances.
 
-    Ordering is deterministic (`created_at`, then `id`). Both dates are
+    Ordering is deterministic (`created_at`, `revision`, then `id`). Both dates are
     inclusive, and `opening_balance` carries in everything before the window
     (and anything this page skipped via `offset`), so running balances are
     correct on every page.
@@ -987,7 +1077,12 @@ async def get_account_ledger(
     if end_date is not None:
         base = base.where(LedgerEntry.created_at <= end_date)
 
-    ordering = (LedgerEntry.created_at.asc(), LedgerEntry.id.asc())
+    # An edit writes the reversal and the new posting at the same instant.
+    ordering = (
+        LedgerEntry.created_at.asc(),
+        LedgerEntry.revision.asc(),
+        LedgerEntry.id.asc(),
+    )
 
     total_entries = (
         await session.execute(
@@ -1046,6 +1141,7 @@ async def get_account_ledger(
                 ),
                 reference_type=entry.reference_type,
                 reference_id=entry.reference_id,
+                is_reversal=entry.is_reversal,
             )
         )
 

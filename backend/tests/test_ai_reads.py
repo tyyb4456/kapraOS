@@ -8,7 +8,6 @@ master-agent -> read-tool -> real-DB integration (fake model, no network).
 
 import inspect
 import uuid
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -46,10 +45,11 @@ from app.models import (
 from app.services.expenses import create_expense
 from app.services.purchases import PurchaseItemInput, create_purchase
 from app.services.sales import PaymentInput, SaleItemInput, create_sale
+from app.shop_time import shop_now
 
 
 def _today_str() -> str:
-    return datetime.now(UTC).date().isoformat()
+    return shop_now().date().isoformat()
 
 
 async def _make_shop(

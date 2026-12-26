@@ -7,7 +7,7 @@ from datetime import datetime
 from uuid import UUID
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.inventory import InventoryMovementType
 from app.models.product import Unit
@@ -32,6 +32,12 @@ class InventoryResponse(BaseModel):
     selling_price: Decimal = Decimal("0")
     attributes: dict[str, str] = {}
     low_stock_threshold: Decimal | None = None
+
+
+class UpdateInventoryRequest(BaseModel):
+    """Owner-editable stock settings. Zero turns the reorder alert off."""
+
+    reorder_level: Decimal = Field(ge=0, max_digits=14, decimal_places=3)
 
 
 class InventoryMovementResponse(BaseModel):

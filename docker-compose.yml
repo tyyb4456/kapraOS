@@ -1,8 +1,11 @@
 # KapraOS – Docker Compose
-# Starts PostgreSQL and the FastAPI backend.
+# Starts PostgreSQL and Redis; the API and voice worker are opt-in profiles.
 # Usage:
 #   docker compose up -d          # start everything
 #   docker compose up -d db       # start only the database
+#   docker compose --profile app up -d --build     # also run the API
+#   docker compose --profile voice up -d --build   # also run API + voice
+#   DB_PORT=5433 docker compose up -d db           # if 5432 is taken
 #   docker compose down -v        # stop and remove volumes (reset DB)
 
 services:
@@ -16,7 +19,7 @@ services:
       POSTGRES_PASSWORD: changeme
       POSTGRES_DB: kapraos
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -30,14 +33,14 @@ services:
   # otherwise falls back to a process-local in-memory cache, so this
   # service is not required for the app to boot.
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     container_name: kapraos-redis
     restart: unless-stopped
     # No password in local compose; production should use a managed Redis
     # with authentication and set REDIS_URL accordingly (never commit it).
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -46,26 +49,46 @@ services:
       timeout: 5s
       retries: 5
 
-  # ─── FastAPI backend (uncomment when ready to containerise) ───
-  # backend:
-  #   build:
-  #     context: ./backend
-  #     dockerfile: Dockerfile
-  #   container_name: kapraos-backend
-  #   restart: unless-stopped
-  #   depends_on:
-  #     db:
-  #       condition: service_healthy
-  #     redis:
-  #       condition: service_healthy
-  #   environment:
-  #     DATABASE_URL: postgresql+asyncpg://kapraos_app:changeme@db:5432/kapraos
-  #     REDIS_URL: redis://redis:6379/0
-  #     APP_ENV: local
-  #     DEBUG: "true"
-  #     DB_ECHO: "false"
-  #   ports:
-  #     - "8000:8000"
+  # ─── FastAPI backend (docker compose --profile app up -d --build) ───
+  # Secrets (Clerk, xKiro, LiveKit) come from backend/.env; the addresses
+  # below replace the localhost ones in that file.
+  backend: &backend
+    profiles: ["app", "voice"]
+    build:
+      context: ./backend
+    image: kapraos-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://kapraos_app:changeme@db:5432/kapraos
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+
+  # ─── LiveKit voice worker (docker compose --profile voice up -d --build) ───
+  voice-worker:
+    <<: *backend
+    profiles: ["voice"]
+    command: ["python", "-m", "app.ai.voice_agent", "start"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports: []
+    healthcheck:
+      disable: true
 
 volumes:
   pgdata:

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import { Plus, Search, Pencil, Trash2 } from 'lucide-react';
 import {
   PageContainer,
@@ -20,15 +20,14 @@ import {
   Dialog,
   Skeleton,
 } from '../../components/ui/index.ts';
-import { formatCurrency, formatDate } from '../../lib/formatters.ts';
+import { formatCurrency, formatDate, toDateInput } from '../../lib/formatters.ts';
 import { getExpenses, createExpense, updateExpense, deleteExpense } from '../../lib/api/expenses.ts';
 import type { Expense } from '../../types/index.ts';
+import { useDebounced, usePagedList } from '../../lib/usePagedList.ts';
 
 export function ExpensesPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [formData, setFormData] = useState({
@@ -36,7 +35,7 @@ export function ExpensesPage() {
     amount: 0,
     description: '',
     payment_method: 'cash' as 'cash' | 'bank',
-    date: new Date().toISOString().split('T')[0],
+    date: toDateInput(new Date()),
     receipt_ref: '',
   });
   const [submitting, setSubmitting] = useState(false);
@@ -59,33 +58,26 @@ export function ExpensesPage() {
     { value: 'other', label: 'Tea / Staff Meals / Other' },
   ];
 
-  useEffect(() => {
-    const loadExpenses = async () => {
-      try {
-        setLoading(true);
-        const data = await getExpenses();
-        setExpenses(data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load expenses');
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadExpenses();
-  }, []);
-
-  const filteredExpenses = expenses.filter((expense) => {
-    const desc = expense.description ?? '';
-    const catLabel =
-      categories.find((c) => c.value === expense.category)?.label ?? expense.category;
-    const q = searchTerm.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      desc.toLowerCase().includes(q) ||
-      catLabel.toLowerCase().includes(q);
-    const matchesCategory = categoryFilter === 'all' || expense.category === categoryFilter;
-    return matchesSearch && matchesCategory;
-  });
+  const search = useDebounced(searchTerm.trim());
+  const load = useCallback(
+    (limit: number, offset: number) =>
+      getExpenses({
+        search: search || undefined,
+        category: categoryFilter === 'all' ? undefined : categoryFilter,
+        limit,
+        offset,
+      }),
+    [search, categoryFilter],
+  );
+  const {
+    items: expenses,
+    hasMore,
+    loading,
+    loadingMore,
+    error: listError,
+    reload,
+    loadMore,
+  } = usePagedList<Expense>(load);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,22 +108,15 @@ export function ExpensesPage() {
         amount: 0,
         description: '',
         payment_method: 'cash',
-        date: new Date().toISOString().split('T')[0],
+        date: toDateInput(new Date()),
         receipt_ref: '',
       });
-      // Reload expenses
-      const data = await getExpenses();
-      setExpenses(data);
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create expense');
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const reload = async () => {
-    const data = await getExpenses();
-    setExpenses(data);
   };
 
   const openEdit = (expense: Expense) => {
@@ -142,7 +127,7 @@ export function ExpensesPage() {
       amount: Number(expense.amount),
       description: expense.description ?? '',
       payment_method: expense.payment_method,
-      date: rawDate ? new Date(rawDate).toISOString().split('T')[0] : '',
+      date: rawDate ? toDateInput(new Date(rawDate)) : '',
     });
     setError(null);
   };
@@ -214,7 +199,7 @@ export function ExpensesPage() {
           <div className="flex flex-col sm:flex-row items-center gap-3">
             <div className="flex-1 w-full">
               <Input
-                placeholder="Search by description or category..."
+                placeholder="Search by description..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 leftIcon={<Search className="w-4 h-4" />}
@@ -234,9 +219,9 @@ export function ExpensesPage() {
         </CardContent>
       </Card>
 
-      {error && (
+      {(error ?? listError) && (
         <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-sm text-rose-700">
-          {error}
+          {error ?? listError}
         </div>
       )}
 
@@ -264,14 +249,14 @@ export function ExpensesPage() {
                   <TableCell align="right"><Skeleton className="h-4 w-16" /></TableCell>
                 </TableRow>
               ))
-            ) : filteredExpenses.length === 0 ? (
+            ) : expenses.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="text-center py-8 text-zinc-500">
-                  {searchTerm ? 'No matching expenses found' : 'No expenses recorded yet'}
+                  {search || categoryFilter !== 'all' ? 'No matching expenses found' : 'No expenses recorded yet'}
                 </TableCell>
               </TableRow>
             ) : (
-              filteredExpenses.map((expense) => (
+              expenses.map((expense) => (
                 <TableRow key={expense.id}>
                   <TableCell className="text-xs text-zinc-600">
                     {formatDate(expense.expense_date ?? expense.date, true)}
@@ -321,6 +306,13 @@ export function ExpensesPage() {
             )}
           </TableBody>
         </Table>
+        {hasMore && !loading && (
+          <div className="flex justify-center p-3">
+            <Button variant="outline" size="sm" onClick={loadMore} isLoading={loadingMore}>
+              Load more
+            </Button>
+          </div>
+        )}
       </Card>
 
       <Dialog

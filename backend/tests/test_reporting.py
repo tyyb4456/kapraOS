@@ -40,7 +40,7 @@ from app.models import (
     User,
 )
 from app.models import ExpenseCategory
-from app.models.user import UserRole
+from app.models.inventory import Inventory
 from app.models.user import UserRole
 from app.services.accounting import (
     CASH,
@@ -616,8 +616,12 @@ async def test_balance_sheet_reflects_cogs_stock_reduction(
     # COGS is an expense account, so it is not a balance-sheet line -
     # it reduces inventory (and therefore profit) directly.
     assert report.total_assets == Decimal("100900.00")
-    assert report.total_liabilities_and_equity == Decimal("100000.00")
-    assert report.difference == Decimal("900.00")
+    # The 900 profit (1,000 revenue - 100 COGS) belongs to the owner, so it
+    # sits in equity and the two sides agree.
+    assert report.accumulated_earnings == Decimal("900.00")
+    assert report.total_equity == Decimal("900.00")
+    assert report.total_liabilities_and_equity == Decimal("100900.00")
+    assert report.difference == Decimal("0.00")
 
 
 @pytest.mark.asyncio
@@ -686,8 +690,43 @@ async def test_dashboard_inventory_metrics(db_session: AsyncSession) -> None:
 
     assert report.inventory_quantity == Decimal("100.000")
     assert report.inventory_estimated_value == Decimal("10000.00")
-    assert report.low_stock_available is False
-    assert report.low_stock_variant_count is None
+    assert report.low_stock_available is True
+    assert report.low_stock_variant_count == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("reorder_level", "expected"), [("0", 0), ("99", 0), ("100", 1), ("150", 1)]
+)
+async def test_dashboard_low_stock_count_uses_reorder_level(
+    db_session: AsyncSession, reorder_level: str, expected: int
+) -> None:
+    fixture = await _make_shop(db_session)
+    await _stock(db_session, fixture, quantity="100")
+    await db_session.execute(
+        sa.update(Inventory)
+        .where(Inventory.variant_id == fixture.variant.id)
+        .values(reorder_level=Decimal(reorder_level))
+    )
+
+    report = await get_dashboard_summary(db_session, shop_id=fixture.shop.id)
+
+    assert report.low_stock_variant_count == expected
+
+
+@pytest.mark.asyncio
+async def test_dashboard_low_stock_counts_variants_without_stock_per_shop(
+    db_session: AsyncSession,
+) -> None:
+    shop_a = await _make_shop(db_session, shop_name="Shop A", sku="A-1")
+    shop_b = await _make_shop(db_session, shop_name="Shop B", sku="B-1")
+    await _stock(db_session, shop_b, quantity="100")
+
+    report_a = await get_dashboard_summary(db_session, shop_id=shop_a.shop.id)
+    report_b = await get_dashboard_summary(db_session, shop_id=shop_b.shop.id)
+
+    assert report_a.low_stock_variant_count == 1
+    assert report_b.low_stock_variant_count == 0
 
 
 @pytest.mark.asyncio
@@ -926,7 +965,8 @@ async def test_dashboard_endpoint(
     assert Decimal(str(payload["today_cogs"])) == Decimal("200.00")
     assert Decimal(str(payload["today_expenses"])) == Decimal("0.00")
     assert Decimal(str(payload["today_net_profit"])) == Decimal("1800.00")
-    assert payload["low_stock_available"] is False
+    assert payload["low_stock_available"] is True
+    assert payload["low_stock_variant_count"] == 0
 
 
 @pytest.mark.asyncio

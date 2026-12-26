@@ -14,13 +14,15 @@ import {
   CardHeader,
   CardTitle,
   Badge,
+  Dialog,
 } from '../../components/ui/index.ts';
 import { formatCurrency, roundMoney, roundQuantity } from '../../lib/formatters.ts';
 import { createSale, type CreateSaleRequest } from '../../lib/api/sales.ts';
 import { getProducts } from '../../lib/api/products.ts';
 import { getCustomers } from '../../lib/api/customers.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
-import type { ProductVariant, Customer, PaymentMethod } from '../../types/index.ts';
+import { usePrintReceipt } from '../../components/sales/usePrintReceipt.tsx';
+import type { ProductVariant, Customer, PaymentMethod, Sale } from '../../types/index.ts';
 
 type SettlementOption = PaymentMethod | 'khata';
 
@@ -44,6 +46,8 @@ export function NewSalePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [paymentMethod, setPaymentMethod] = useState<SettlementOption>('cash');
+  // Blank means the bill is paid in full.
+  const [amountReceived, setAmountReceived] = useState('');
   const [customerId, setCustomerId] = useState<string>('walk_in');
   const [customerPhone, setCustomerPhone] = useState('');
   const [items, setItems] = useState<SaleItem[]>([]);
@@ -53,6 +57,8 @@ export function NewSalePage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [completed, setCompleted] = useState<Sale | null>(null);
+  const { printReceipt, printingId, error: printError, receipt } = usePrintReceipt();
 
   useEffect(() => {
     const loadProducts = async () => {
@@ -73,17 +79,22 @@ export function NewSalePage() {
     loadProducts();
   }, []);
 
+  // Runs again after each sale, because a khata sale changes the balances.
   useEffect(() => {
-    const loadCustomers = async () => {
-      try {
-        const data = await getCustomers();
-        setCustomers(data);
-      } catch (err) {
-        console.error('Failed to load customers:', err);
-      }
-    };
-    loadCustomers();
-  }, []);
+    getCustomers()
+      .then(setCustomers)
+      .catch((err) => console.error('Failed to load customers:', err));
+  }, [completed]);
+
+  const startNewSale = () => {
+    setCompleted(null);
+    setItems([]);
+    setCustomerId('walk_in');
+    setCustomerPhone('');
+    setPaymentMethod('cash');
+    setAmountReceived('');
+    setError(null);
+  };
 
   const lineTotal = (item: SaleItem) =>
     roundMoney(
@@ -98,6 +109,20 @@ export function NewSalePage() {
   // so the payment amount sent for a "full payment" can never disagree with the
   // server-computed total by a cent.
   const netTotal = roundMoney(items.reduce((sum, item) => sum + lineTotal(item), 0));
+
+  const paidNow =
+    paymentMethod === 'khata'
+      ? 0
+      : amountReceived.trim() === ''
+      ? netTotal
+      : roundMoney(Number(amountReceived));
+  const dueOnKhata = roundMoney(netTotal - paidNow);
+
+  // A limit of 0 or none means the shop has not set one for this customer.
+  const khataCustomer = dueOnKhata > 0 ? customers.find(c => c.id === customerId) : undefined;
+  const creditLimit = Number(khataCustomer?.credit_limit ?? 0);
+  const khataAfterSale = roundMoney(Number(khataCustomer?.current_balance ?? 0) + dueOnKhata);
+  const overLimitBy = creditLimit > 0 ? roundMoney(khataAfterSale - creditLimit) : 0;
 
   const handleAddItem = (variant: VariantWithProduct) => {
     const existingIndex = items.findIndex(i => i.variant_id === variant.id);
@@ -158,8 +183,17 @@ export function NewSalePage() {
       return;
     }
 
-    if (paymentMethod === 'khata' && (customerId === 'walk_in' || !customerId)) {
-      setError('Please select a customer account to sell on Customer Khata (credit).');
+    if (paidNow < 0 || dueOnKhata < 0) {
+      setError(`Amount received must be between 0 and ${formatCurrency(netTotal)}.`);
+      return;
+    }
+
+    if (dueOnKhata > 0 && (customerId === 'walk_in' || !customerId)) {
+      setError(
+        paymentMethod === 'khata'
+          ? 'Please select a customer account to sell on Customer Khata (credit).'
+          : `Please select a customer account: ${formatCurrency(dueOnKhata)} of this bill is unpaid and goes on Khata.`,
+      );
       return;
     }
 
@@ -177,18 +211,17 @@ export function NewSalePage() {
         customer_id: customerId === 'walk_in' ? undefined : customerId,
         discount: 0,
         payments:
-          paymentMethod === 'khata'
+          paymentMethod === 'khata' || paidNow === 0
             ? []
             : [
                 {
-                  amount: netTotal,
+                  amount: paidNow,
                   method: paymentMethod,
                 },
               ],
       };
 
-      await createSale(payload);
-      navigate('/sales');
+      setCompleted(await createSale(payload));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to create sale';
       setError(message);
@@ -542,15 +575,52 @@ export function NewSalePage() {
                       EasyPaisa
                     </button>
                   </div>
-                  {paymentMethod === 'khata' && customerId === 'walk_in' && (
+                  {paymentMethod !== 'khata' && (
+                    <Input
+                      label="Amount received now (Rs)"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max={netTotal}
+                      value={amountReceived}
+                      placeholder={String(netTotal)}
+                      onChange={e => setAmountReceived(e.target.value)}
+                      helperText="Leave blank if the bill is paid in full."
+                      error={
+                        dueOnKhata < 0
+                          ? `More than the bill of ${formatCurrency(netTotal)}.`
+                          : undefined
+                      }
+                    />
+                  )}
+                  {paymentMethod !== 'khata' && dueOnKhata > 0 && (
+                    <div className="flex justify-between text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      <span>Remaining on Khata</span>
+                      <span className="font-tabular">{formatCurrency(dueOnKhata)}</span>
+                    </div>
+                  )}
+                  {dueOnKhata > 0 && customerId === 'walk_in' && (
                     <p className="text-[11px] text-amber-600 font-medium">
-                      ⚠️ Please select a Customer Account above to post this sale to Khata.
+                      ⚠️ Please select a Customer Account above to put {formatCurrency(dueOnKhata)} on Khata.
                     </p>
                   )}
                   {paymentMethod === 'khata' && customerId !== 'walk_in' && (
                     <p className="text-[11px] text-zinc-500">
                       ℹ️ Bill will be added to the customer's Khata receivable.
                     </p>
+                  )}
+                  {overLimitBy > 0 && khataCustomer && (
+                    <div
+                      role="alert"
+                      className="flex gap-2 rounded-md border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200"
+                    >
+                      <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                      <span>
+                        {khataCustomer.name} will owe {formatCurrency(khataAfterSale)}, which is{' '}
+                        {formatCurrency(overLimitBy)} over the {formatCurrency(creditLimit)} credit
+                        limit. You can still post this sale.
+                      </span>
+                    </div>
                   )}
                 </div>
 
@@ -566,13 +636,51 @@ export function NewSalePage() {
                     ? 'Processing...'
                     : paymentMethod === 'khata'
                     ? `Post to Khata (${formatCurrency(netTotal)})`
-                    : `Complete Sale (${formatCurrency(netTotal)})`}
+                    : `Complete Sale (${formatCurrency(paidNow)} received)`}
                 </Button>
               </CardContent>
             </Card>
           </div>
         </div>
       </form>
+
+      <Dialog
+        open={completed !== null}
+        onClose={startNewSale}
+        title="Sale recorded"
+        description={completed?.invoice_number ? `Bill ${completed.invoice_number}` : undefined}
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/sales')}>
+              Sales list
+            </Button>
+            <Button variant="outline" size="sm" onClick={startNewSale}>
+              New sale
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={printingId !== null}
+              onClick={() => completed && printReceipt(completed.id)}
+            >
+              Print receipt
+            </Button>
+          </>
+        }
+      >
+        <div className="flex justify-between">
+          <span>Received</span>
+          <span className="font-tabular font-semibold">{formatCurrency(paidNow)}</span>
+        </div>
+        {dueOnKhata > 0 && (
+          <div className="flex justify-between text-amber-700 dark:text-amber-300">
+            <span>Remaining on Khata</span>
+            <span className="font-tabular font-semibold">{formatCurrency(dueOnKhata)}</span>
+          </div>
+        )}
+        {printError && <p className="mt-2 text-xs text-rose-600">{printError}</p>}
+      </Dialog>
+      {receipt}
     </PageContainer>
   );
 }

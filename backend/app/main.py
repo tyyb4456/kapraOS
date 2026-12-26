@@ -8,9 +8,11 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.accounting import router as accounting_router
 from app.api.admin import router as admin_router
+from app.api.ai import close_shared_checkpointer
 from app.api.ai import router as ai_router
 from app.api.auth import router as auth_router
 from app.api.customers import router as customers_router
@@ -34,8 +36,9 @@ from app.config import get_settings
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
-    """Close the shared Redis client on shutdown (fail-open, never raises)."""
+    """Release the AI conversation store and Redis client on shutdown."""
     yield
+    close_shared_checkpointer()
     await close_redis()
 
 
@@ -47,6 +50,15 @@ def create_app() -> FastAPI:
         debug=settings.debug,
         lifespan=lifespan,
     )
+
+    if settings.cors_allowed_origins_list:
+        # Auth is a Bearer header, never a cookie, so credentials stay off.
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_allowed_origins_list,
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
 
     app.include_router(health_router)
     app.include_router(auth_router)

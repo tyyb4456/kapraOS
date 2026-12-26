@@ -83,6 +83,7 @@ class BalanceSheetResponse(BaseModel):
     rows: list[BalanceSheetRowResponse]
     total_assets: Decimal
     total_liabilities: Decimal
+    accumulated_earnings: Decimal
     total_equity: Decimal
     total_liabilities_and_equity: Decimal
     difference: Decimal

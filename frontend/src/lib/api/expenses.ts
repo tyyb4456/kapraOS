@@ -1,8 +1,13 @@
 import { apiClient } from './client.ts';
 import type { Expense } from '../../types/index.ts';
 
-export async function getExpenses(): Promise<Expense[]> {
-  return apiClient.get<Expense[]>('/expenses');
+export async function getExpenses(params?: {
+  category?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<Expense[]> {
+  return apiClient.get<Expense[]>('/expenses', { params });
 }
 
 export interface CreateExpenseRequest {

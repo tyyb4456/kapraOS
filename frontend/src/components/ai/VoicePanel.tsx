@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Mic, MicOff, PhoneOff, ShieldAlert, X } from 'lucide-react';
 import { Alert, Badge, Button, Card, CardContent } from '../ui/index.ts';
+import { SaleApprovalCard } from './SaleApprovalCard.tsx';
 import { resumeAiChat, type AiHitlDecision, type AiPendingAction } from '../../lib/api/ai.ts';
 import { getVoiceConfig, requestVoiceToken } from '../../lib/api/voice.ts';
 import { VoiceConnection, type VoiceControlMessage } from '../../lib/voice/livekitVoice.ts';
@@ -47,12 +48,15 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
   }, []);
 
   const handleControlMessage = (message: VoiceControlMessage) => {
+    setBusy(false);
     if (message.type === 'approval_pending') {
       setVoiceThreadId(message.thread_id);
       setPending(message.actions ?? []);
     } else if (message.type === 'reply_done') {
       setPending(null);
       if (message.reply) onAgentReply(message.reply);
+    } else if (message.type === 'approval_failed') {
+      setError('The assistant could not finish that action. Check your records before trying again.');
     }
   };
 
@@ -74,13 +78,19 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
         onControlMessage: handleControlMessage,
         onDisconnected: () => {
           setState('idle');
+          setMuted(false);
           setAgentJoined(false);
           setAgentSpeaking(false);
           setPending(null);
+          setBusy(false);
         },
       });
       setState('connected');
     } catch (err) {
+      // e.g. microphone denied after the room was joined: leave the room.
+      await connectionRef.current?.disconnect();
+      connectionRef.current = null;
+      setAgentJoined(false);
       setState('error');
       setError(err instanceof Error ? err.message : 'Could not start voice.');
     }
@@ -94,6 +104,7 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
     setAgentJoined(false);
     setAgentSpeaking(false);
     setPending(null);
+    setBusy(false);
     setError(null);
   };
 
@@ -117,6 +128,7 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
       // Approvals for a voice thread are delivered over the voice data
       // channel to the worker that owns the thread (text /ai/chat/resume
       // cannot see worker-local threads — see Step 11 notes).
+      // Stay busy until the worker answers, so a second tap cannot be sent.
       await connectionRef.current?.sendDecisions(voiceThreadId, decisions);
     } catch (err) {
       // Fall back to the shared text-chat resume path (works when the
@@ -129,7 +141,6 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
       } catch {
         setError(err instanceof Error ? err.message : 'Approval failed.');
       }
-    } finally {
       setBusy(false);
     }
   };
@@ -146,7 +157,6 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
       await connectionRef.current?.sendDecisions(voiceThreadId, decisions);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Rejection failed.');
-    } finally {
       setBusy(false);
     }
   };
@@ -228,6 +238,24 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
               <ShieldAlert className="w-4 h-4" />
               Voice action needs approval — {pending.map((a) => a.name).join(', ')}
             </div>
+            {pending.map((action, idx) =>
+              action.name === 'create_sale' ? (
+                <SaleApprovalCard
+                  key={`${idx}-${JSON.stringify(action.args)}`}
+                  args={action.args}
+                  allowEdit={false}
+                  disabled={busy}
+                  onEditChange={() => undefined}
+                />
+              ) : (
+                <pre
+                  key={`${idx}-${JSON.stringify(action.args)}`}
+                  className="overflow-x-auto font-mono text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300"
+                >
+                  {JSON.stringify(action.args, null, 2)}
+                </pre>
+              ),
+            )}
             <div className="flex flex-wrap gap-2">
               {pending.every((a) => allowsDecision(a, 'approve')) && (
                 <Button

@@ -2,7 +2,7 @@
 
 Covers the boundaries from the brief: master-agent construction via the
 current ``create_deep_agent`` API, tenant isolation, operation policy,
-read-only analytics, no-DB-mutation registry, and the harmless HITL demo.
+no-DB-mutation registry, and the harmless HITL demo.
 """
 
 import inspect
@@ -31,7 +31,6 @@ from app.ai.agent import (
 from app.ai.policies.operations import (
     OperationCategory,
     classify_request,
-    contains_forbidden_sql,
     is_forbidden,
     is_read_only,
     requires_approval,
@@ -43,19 +42,10 @@ from app.ai.state import (
     assert_tenant_matches,
     tenant_context_from_user,
 )
-from app.ai.subagents.analytics import (
-    ANALYTICS_SUBAGENT_NAME,
-    ForbiddenSqlError,
-    MissingTenantFilterError,
-    build_analytics_subagent_spec,
-    describe_analytics_boundary,
-    validate_read_only_sql,
-)
 from app.ai.tools.registry import (
     assert_no_db_mutation_tools,
     demo_side_effect,
     demo_side_effect_log,
-    get_analytics_tools,
     get_master_tools,
     kapraos_demo_info,
     reset_demo_side_effect_log,
@@ -178,7 +168,7 @@ def test_master_system_prompt_has_core_rules() -> None:
         "never write raw sql",
         "never directly mutate the database",
         "approved domain tools",
-        "analytics subagent",
+        "business read tools",
         "human approval",
         "deterministic backend",
         "never expose data belonging to another shop",
@@ -194,10 +184,6 @@ def test_no_agent_zoo_and_single_core_skill() -> None:
     skill = load_core_skill()
     assert skill.startswith("---")
     assert "name: kapraos-core" in skill
-    spec = build_analytics_subagent_spec()
-    assert spec["name"] == ANALYTICS_SUBAGENT_NAME
-    # Exactly one sanctioned subagent in Step 1.
-    assert ANALYTICS_SUBAGENT_NAME == "analytics"
 
 
 def test_skills_load_from_disk_via_backend_and_skills_arg() -> None:
@@ -279,45 +265,6 @@ def test_classify_request_boundaries() -> None:
     assert classify_request("drop table sales") is OperationCategory.FORBIDDEN
     assert classify_request("please change shop to another") is OperationCategory.FORBIDDEN
     assert classify_request("run migration now") is OperationCategory.FORBIDDEN
-
-
-def test_forbidden_sql_detection() -> None:
-    for stmt in (
-        "INSERT INTO sales VALUES (1)",
-        "update products set price = 1",
-        "DELETE FROM ledger_entries",
-        "DROP TABLE shops",
-        "ALTER TABLE sales ADD COLUMN x",
-        "TRUNCATE sales",
-    ):
-        assert contains_forbidden_sql(stmt) is True, stmt
-    assert contains_forbidden_sql("SELECT total FROM sales WHERE shop_id = 'x'") is False
-
-
-# --- Analytics boundary --------------------------------------------------
-
-
-def test_analytics_subagent_is_explicitly_read_only() -> None:
-    assert get_analytics_tools() == []
-    spec = build_analytics_subagent_spec()
-    assert spec["tools"] == []
-    assert "read" in spec["description"].lower()
-    boundary = describe_analytics_boundary()
-    assert boundary["read_only"] is True
-    assert boundary["db_connection_in_step_1"] is None
-    assert boundary["requires_read_only_db_role"] is True
-
-
-def test_analytics_sql_validation() -> None:
-    validate_read_only_sql("SELECT total FROM sales WHERE shop_id = 'abc'")
-    with pytest.raises(ForbiddenSqlError):
-        validate_read_only_sql("DELETE FROM sales WHERE shop_id = 'abc'")
-    with pytest.raises(ForbiddenSqlError):
-        validate_read_only_sql("DROP TABLE shops;")
-    with pytest.raises(ForbiddenSqlError):
-        validate_read_only_sql("SELECT 1; SELECT 2")
-    with pytest.raises(MissingTenantFilterError):
-        validate_read_only_sql("SELECT total FROM sales")
 
 
 # --- Tool registry boundary ----------------------------------------------

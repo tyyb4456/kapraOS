@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Search, Pencil, Trash2, Undo2 } from 'lucide-react';
@@ -27,11 +27,10 @@ import { getPurchases, updatePurchase, deletePurchase } from '../../lib/api/purc
 import { getSuppliers } from '../../lib/api/suppliers.ts';
 import { PurchaseReturnDialog } from '../../components/returns/PurchaseReturnDialog.tsx';
 import type { Purchase, Supplier } from '../../types/index.ts';
+import { useDebounced, usePagedList } from '../../lib/usePagedList.ts';
 
 export function PurchasesPage() {
   const [searchTerm, setSearchTerm] = useState('');
-  const [purchases, setPurchases] = useState<Purchase[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [editing, setEditing] = useState<Purchase | null>(null);
@@ -40,35 +39,27 @@ export function PurchasesPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [returning, setReturning] = useState<Purchase | null>(null);
 
-  const reload = async () => {
-    const data = await getPurchases();
-    setPurchases(data);
-  };
+  const search = useDebounced(searchTerm.trim());
+  const load = useCallback(
+    (limit: number, offset: number) =>
+      getPurchases({ search: search || undefined, limit, offset }),
+    [search],
+  );
+  const {
+    items: purchases,
+    hasMore,
+    loading,
+    loadingMore,
+    error: listError,
+    reload,
+    loadMore,
+  } = usePagedList<Purchase>(load);
 
   useEffect(() => {
-    const loadPurchases = async () => {
-      try {
-        setLoading(true);
-        const [purchasesData, suppliersData] = await Promise.all([
-          getPurchases(),
-          getSuppliers().catch(() => [] as Supplier[]),
-        ]);
-        setPurchases(purchasesData);
-        setSuppliers(suppliersData);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load purchases');
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadPurchases();
+    getSuppliers()
+      .then(setSuppliers)
+      .catch(() => undefined);
   }, []);
-
-  const filteredPurchases = purchases.filter(
-    (purchase) =>
-      purchase.order_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      purchase.supplier_name?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
 
   const toNum = (v: number | string | null | undefined): number => {
     const n = Number(v ?? 0);
@@ -214,9 +205,9 @@ export function PurchasesPage() {
         </CardContent>
       </Card>
 
-      {error && (
+      {(error ?? listError) && (
         <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-sm text-rose-700">
-          {error}
+          {error ?? listError}
         </div>
       )}
 
@@ -246,14 +237,14 @@ export function PurchasesPage() {
                   <TableCell align="right"><Skeleton className="h-4 w-16" /></TableCell>
                 </TableRow>
               ))
-            ) : filteredPurchases.length === 0 ? (
+            ) : purchases.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="text-center py-8 text-zinc-500">
                   {searchTerm ? 'No matching purchases found' : 'No purchases recorded yet'}
                 </TableCell>
               </TableRow>
             ) : (
-              filteredPurchases.map((purchase) => {
+              purchases.map((purchase) => {
                 const { gross, returned, net } = getPurchaseAmounts(purchase);
                 const hasReturn = returned > 0.005;
                 return (
@@ -326,6 +317,13 @@ export function PurchasesPage() {
             )}
           </TableBody>
         </Table>
+        {hasMore && !loading && (
+          <div className="flex justify-center p-3">
+            <Button variant="outline" size="sm" onClick={loadMore} isLoading={loadingMore}>
+              Load more
+            </Button>
+          </div>
+        )}
       </Card>
 
       <Dialog

@@ -63,6 +63,7 @@ from app.models.product import Product, ProductVariant
 from app.models.sale import Sale, SaleItem
 from app.services import sales as sales_service
 from app.services.inventory import InsufficientStockError
+from app.services.receivables import get_customer_balance
 from app.services.sales import (
     CustomerNotFoundError,
     DuplicateSaleItemError,
@@ -566,6 +567,31 @@ async def _sale_summary(
     }
 
 
+async def _credit_limit_status(
+    session: AsyncSession, shop_id: uuid.UUID, sale: Sale
+) -> dict[str, str]:
+    """What the customer owes now, if this khata sale leaves them over limit.
+
+    Informational only: the shopkeeper decides whether to give more credit.
+    """
+    if sale.customer_id is None or sale.due_amount <= 0:
+        return {}
+    customer = await session.get(Customer, sale.customer_id)
+    if customer is None or not customer.credit_limit:
+        return {}
+    balance = await get_customer_balance(
+        session, shop_id=shop_id, customer_id=customer.id
+    )
+    over = balance.outstanding_balance - customer.credit_limit
+    if over <= 0:
+        return {}
+    return {
+        "customer_balance": _money_str(balance.outstanding_balance),
+        "credit_limit": _money_str(customer.credit_limit),
+        "over_credit_limit_by": _money_str(over),
+    }
+
+
 def _build_payments(
     kind: str,
     method: PaymentMethod,
@@ -801,6 +827,7 @@ def build_sale_write_tools(
             "idempotency_key": key,
             "payment_kind": kind,
             **summary,
+            **await _credit_limit_status(session, shop_id, sale),
         }
 
     return [create_sale]  # type: ignore[list-item]

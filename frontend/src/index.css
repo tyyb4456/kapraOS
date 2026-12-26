@@ -942,3 +942,113 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Printing: a page with a .print-sheet prints only that sheet. */
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
+
+  html:has(.print-sheet),
+  body:has(> .print-sheet) {
+    background: #fff !important;
+    color-scheme: light !important; /* dark mode would print black margins */
+  }
+
+  .print-sheet {
+    display: block;
+    color: #000;
+  }
+
+  .print-report {
+    font-size: 11pt;
+    line-height: 1.5;
+  }
+
+  .print-report h1 {
+    font-size: 20pt;
+    font-weight: 700;
+  }
+
+  .print-report h2 {
+    margin: 18pt 0 4pt;
+    font-size: 13pt;
+    font-weight: 600;
+  }
+
+  .print-report table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .print-report td {
+    padding: 5pt 0;
+    border-bottom: 1px solid #ccc;
+  }
+
+  .print-report td:last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .print-report-total td {
+    border-bottom-color: #000;
+    font-weight: 700;
+  }
+}
+
+/* Customer receipt, sized for an 80mm thermal roll (about 72mm printable). */
+@page receipt {
+  margin: 3mm;
+}
+
+@media print {
+  .print-receipt {
+    page: receipt;
+    width: 100%;
+    max-width: 72mm;
+    font-size: 9.5pt;
+    line-height: 1.35;
+  }
+
+  .print-receipt header,
+  .print-receipt footer {
+    text-align: center;
+  }
+
+  .print-receipt h1 {
+    font-size: 14pt;
+    font-weight: 700;
+  }
+
+  .print-receipt .receipt-block {
+    margin-top: 2mm;
+    padding-top: 2mm;
+    border-top: 1px dashed #000;
+  }
+
+  .print-receipt .receipt-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 3mm;
+  }
+
+  .print-receipt .receipt-row > :last-child {
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .print-receipt .receipt-item {
+    margin-bottom: 1.5mm;
+    break-inside: avoid;
+  }
+
+  .print-receipt .receipt-strong {
+    font-size: 11pt;
+    font-weight: 700;
+  }
+}

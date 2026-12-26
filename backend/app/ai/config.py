@@ -8,6 +8,7 @@ object, never from hardcoded values.
 """
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -33,6 +34,11 @@ class AISettings(BaseSettings):
     xkiro_api_key: str = ""
     xkiro_base_url: str = "https://api.xkiro.com/v1"
     xkiro_model: str = "mistralai/mistral-large-2512"
+
+    # Where conversations and pending approvals are stored. "postgres" (the
+    # default) survives restarts and is shared by every process; "memory"
+    # is process-local and only meant for tests.
+    ai_checkpointer: Literal["postgres", "memory"] = "postgres"
 
 
 @lru_cache

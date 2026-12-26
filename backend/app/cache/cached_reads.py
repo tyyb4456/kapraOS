@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, date, datetime, time
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -31,6 +31,7 @@ from sqlalchemy.orm import selectinload
 
 from app.cache import keys as cache_keys
 from app.cache import service as cache
+from app.shop_time import day_end, day_start
 
 logger = logging.getLogger("app.cache.reads")
 
@@ -311,7 +312,7 @@ async def get_cached_supplier_statement(
 
 
 # ---------------------------------------------------------------------------
-# Shared date-range parsing (YYYY-MM-DD, UTC) for the aggregate shapes.
+# Shared date-range parsing (YYYY-MM-DD, shop time) for the aggregate shapes.
 # ---------------------------------------------------------------------------
 
 
@@ -325,7 +326,7 @@ def _parse_day(value: str | None, field: str) -> datetime | None:
         day = date.fromisoformat(text)
     except ValueError as exc:
         raise ValueError(f"Invalid {field} {value!r}: expected YYYY-MM-DD.") from exc
-    return datetime.combine(day, time.min, tzinfo=UTC)
+    return day_start(day)
 
 
 def _parse_range(
@@ -338,7 +339,7 @@ def _parse_range(
             end_day = date.fromisoformat(end.strip())
         except ValueError as exc:
             raise ValueError(f"Invalid end_date {end!r}: expected YYYY-MM-DD.") from exc
-        end_dt = datetime.combine(end_day, time.max, tzinfo=UTC)
+        end_dt = day_end(end_day)
     if start_dt is not None and end_dt is not None and start_dt > end_dt:
         raise ValueError("Invalid date range: start_date is after end_date.")
     return start_dt, end_dt

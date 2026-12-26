@@ -286,6 +286,8 @@ export interface SaleDetailItem {
   cost_price?: number | string;
   discount?: number | string;
   total?: number | string;
+  product_name?: string | null;
+  unit?: string | null;
 }
 
 export interface SaleDetail {
@@ -302,6 +304,7 @@ export interface SaleDetail {
   due_amount?: number | string;
   items: SaleDetailItem[];
   created_at: string;
+  returned_total?: number | string;
 }
 
 export interface SaleReturnItem {

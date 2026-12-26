@@ -43,28 +43,6 @@ FORBIDDEN_REQUEST_MARKERS: tuple[str, ...] = (
     "arbitrary sql",
 )
 
-# SQL keywords the analytics (read-only) path must never emit.
-# Checked with word boundaries in `contains_forbidden_sql`.
-FORBIDDEN_SQL_KEYWORDS: frozenset[str] = frozenset(
-    {
-        "INSERT",
-        "UPDATE",
-        "DELETE",
-        "DROP",
-        "ALTER",
-        "TRUNCATE",
-        "CREATE",
-        "GRANT",
-        "REVOKE",
-        "MERGE",
-        "REPLACE",
-        "VACUUM",
-        "CALL",
-        "EXECUTE",
-    }
-)
-
-
 def requires_approval(category: OperationCategory) -> bool:
     """Only ``EXECUTE`` operations require human approval."""
     return category is OperationCategory.EXECUTE
@@ -117,18 +95,3 @@ def classify_request(text: str) -> OperationCategory:
         return OperationCategory.PREPARE
 
     return OperationCategory.READ
-
-
-def contains_forbidden_sql(statement: str) -> bool:
-    """Return True if ``statement`` contains a forbidden SQL keyword.
-
-    Word-boundary aware and case-insensitive, so ``"selected"`` does not
-    trip on ``SELECT``-style prefixes and ``"inserted"`` does not trip on
-    ``INSERT``.
-    """
-    import re
-
-    for keyword in FORBIDDEN_SQL_KEYWORDS:
-        if re.search(rf"(?<![A-Za-z0-9_]){keyword}(?![A-Za-z0-9_])", statement, re.IGNORECASE):
-            return True
-    return False

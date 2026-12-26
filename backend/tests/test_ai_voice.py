@@ -18,7 +18,10 @@ isolation, Redis-backed reads) runs for real:
 11. Existing text ``/ai/chat`` behavior is unchanged.
 """
 
+import asyncio
+import json
 import uuid
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -29,13 +32,16 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import BaseTool
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import voice_agent
 from app.ai.agent import READ_MASTER_TOOL_NAMES, WRITE_MASTER_TOOL_NAMES
 from app.ai.voice_adapter import (
     VOICE_DATA_TOPIC,
     VOICE_THREAD_PREFIX,
     VoiceAgentError,
+    VoiceTurnResult,
     approval_speech_prompt,
     build_voice_tools,
     new_voice_thread_id,
@@ -51,7 +57,7 @@ from app.ai.voice_config import (
 )
 from app.api.ai import get_chat_model
 from app.main import app
-from app.models import Shop, User, UserRole
+from app.models import Expense, Shop, User, UserRole
 
 
 class _PlainFakeModel(BaseChatModel):
@@ -100,8 +106,12 @@ class _ToolCallingFakeModel(BaseChatModel):
                 content="",
                 tool_calls=[
                     {
-                        "name": "demo_side_effect",
-                        "args": {"note": "voice-probe"},
+                        "name": "record_expense",
+                        "args": {
+                            "idempotency_key": "voice-probe-0001",
+                            "amount": "3000",
+                            "expense_category": "utilities",
+                        },
                         "id": "call_1",
                         "type": "tool_call",
                     }
@@ -173,7 +183,7 @@ class TestVoiceConfig:
     def test_defaults_are_documented_inference_models(self) -> None:
         settings = VoiceSettings()
         assert settings.voice_stt_model == "deepgram/nova-3"
-        assert settings.voice_stt_language == "multi"
+        assert settings.voice_stt_language == "ur"
         assert settings.voice_tts_model == "cartesia/sonic-3.6"
         assert settings.voice_agent_name == "kapraos-voice"
 
@@ -345,13 +355,11 @@ class TestVoiceAdapterBrain:
     async def test_hitl_pause_is_preserved_not_bypassed(
         self, api_session: AsyncSession
     ) -> None:
-        from app.ai.tools.registry import (
-            demo_side_effect_log,
-            reset_demo_side_effect_log,
-        )
+        async def expense_count() -> int:
+            stmt = select(func.count(Expense.id))
+            return (await api_session.execute(stmt)).scalar_one()
 
         user = await _make_mock_user(api_session)
-        reset_demo_side_effect_log()
         turn = await run_voice_turn(
             db=api_session,
             user=user,
@@ -359,8 +367,8 @@ class TestVoiceAdapterBrain:
             transcript="run the demo",
         )
         assert turn.status == "paused"
-        assert turn.pending[0]["name"] == "demo_side_effect"
-        assert demo_side_effect_log() == []
+        assert turn.pending[0]["name"] == "record_expense"
+        assert await expense_count() == 0
         assert "approval" in turn.reply
 
         resumed = await resume_voice_turn(
@@ -371,8 +379,7 @@ class TestVoiceAdapterBrain:
             decisions=[{"type": "approve"}],
         )
         assert resumed.status == "done"
-        assert demo_side_effect_log() == ["voice-probe"]
-        reset_demo_side_effect_log()
+        assert await expense_count() == 1
 
     @pytest.mark.asyncio
     async def test_voice_resume_validates_decisions_like_chat(
@@ -440,6 +447,21 @@ class TestSpeechFormatting:
         assert "Rs" not in out
         assert "rupees" in out
 
+    @pytest.mark.parametrize(
+        ("reply", "spoken"),
+        [
+            ("2900 rupees baqi hain", "2900 rupees baqi hain"),
+            ("Total:\n12 meter black lawn", "Total: 12 meter black lawn"),
+            ("3.5 meter bacha hai", "3.5 meter bacha hai"),
+            ("- 20 suit\n- 5 meter", "20 suit 5 meter"),
+            ("1. Ali 500\n2. Bilal 700", "Ali 500 Bilal 700"),
+        ],
+    )
+    def test_leading_amounts_survive_list_stripping(
+        self, reply: str, spoken: str
+    ) -> None:
+        assert to_speech_text(reply) == spoken
+
     def test_markdown_and_tables_are_stripped(self) -> None:
         out = to_speech_text(
             "**Customer Account Summary:**\n| Total | Rs. 2,900 |\n- item one\n# Hi"
@@ -470,3 +492,114 @@ class TestTextChatUnchanged:
             app.dependency_overrides.pop(get_chat_model, None)
         assert response.status_code == 200
         assert response.json()["status"] == "done"
+
+
+class _FakeSession:
+    """The parts of ``AgentSession`` the worker uses (it has no ``room``)."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.said: list[str] = []
+        self.room_io = SimpleNamespace(
+            room=SimpleNamespace(
+                local_participant=SimpleNamespace(publish_data=self._publish)
+            )
+        )
+
+    async def _publish(self, payload: str, *, reliable: bool, topic: str) -> None:
+        assert topic == VOICE_DATA_TOPIC
+        self.sent.append(json.loads(payload))
+
+    def say(self, text: str) -> None:
+        self.said.append(text)
+
+
+def _worker(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, _FakeSession]:
+    session = _FakeSession()
+    monkeypatch.setattr(
+        voice_agent.KapraVoiceAgent, "session", property(lambda self: session)
+    )
+    agent = voice_agent.KapraVoiceAgent()
+    agent._voice_model = object()
+
+    async def _context() -> tuple[Any, str]:
+        return SimpleNamespace(id=uuid.uuid4()), "voice-t1"
+
+    monkeypatch.setattr(agent, "_turn_context", _context)
+    return agent, session
+
+
+_ACTIONS = [
+    {"name": "record_expense", "args": {"amount": "500"}, "allowed_decisions": ["approve"]}
+]
+
+
+class TestWorkerApprovals:
+    @pytest.mark.asyncio
+    async def test_pause_reaches_the_browser_and_blocks_new_turns(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent, session = _worker(monkeypatch)
+        turns: list[str] = []
+
+        async def _run(**kwargs: Any) -> VoiceTurnResult:
+            turns.append(kwargs["transcript"])
+            return VoiceTurnResult("paused", "approve karein", "voice-t1", _ACTIONS)
+
+        monkeypatch.setattr(voice_agent, "run_voice_turn", _run)
+        assert await agent._answer("500 kharcha") == "approve karein"
+        assert session.sent == [
+            {"type": "approval_pending", "thread_id": "voice-t1", "actions": _ACTIONS}
+        ]
+        assert await agent._answer("aur?") == voice_agent.VOICE_APPROVAL_WAITING
+        assert turns == ["500 kharcha"]
+
+    @pytest.mark.asyncio
+    async def test_double_tap_runs_the_action_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent, session = _worker(monkeypatch)
+        agent._pending = _ACTIONS
+        runs = 0
+
+        async def _resume(**_: Any) -> VoiceTurnResult:
+            nonlocal runs
+            runs += 1
+            await asyncio.sleep(0.05)
+            return VoiceTurnResult("done", "ho gaya", "voice-t1")
+
+        monkeypatch.setattr(voice_agent, "resume_voice_turn", _resume)
+        payload = {"thread_id": "voice-t1", "decisions": [{"type": "approve"}]}
+        await asyncio.gather(
+            voice_agent._handle_voice_decisions(agent, payload),
+            voice_agent._handle_voice_decisions(agent, payload),
+        )
+        assert runs == 1
+        assert [m["type"] for m in session.sent] == ["reply_done", "reply_done"]
+        assert session.said == ["ho gaya", voice_agent.VOICE_NOTHING_PENDING]
+
+    @pytest.mark.asyncio
+    async def test_failed_approval_is_reported_not_called_empty(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        agent, session = _worker(monkeypatch)
+        agent._pending = _ACTIONS
+
+        async def _resume(**_: Any) -> VoiceTurnResult:
+            raise VoiceAgentError("provider down")
+
+        monkeypatch.setattr(voice_agent, "resume_voice_turn", _resume)
+        await voice_agent._handle_voice_decisions(
+            agent, {"thread_id": "voice-t1", "decisions": [{"type": "approve"}]}
+        )
+        assert session.sent == [{"type": "approval_failed", "thread_id": "voice-t1"}]
+        assert session.said == [voice_agent.VOICE_ERROR_FALLBACK]
+
+
+def test_livekit_session_exposes_the_room_only_through_room_io() -> None:
+    """Pins the SDK shape the fakes above rely on."""
+    from livekit.agents import AgentSession
+    from livekit.agents.voice.room_io import RoomIO
+
+    assert not hasattr(AgentSession, "room")
+    assert hasattr(AgentSession, "room_io") and hasattr(RoomIO, "room")

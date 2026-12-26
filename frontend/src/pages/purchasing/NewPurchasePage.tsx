@@ -14,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from '../../components/ui/index.ts';
-import { formatCurrency } from '../../lib/formatters.ts';
+import { formatCurrency, toDateInput } from '../../lib/formatters.ts';
 import { createPurchase, type CreatePurchaseRequest } from '../../lib/api/purchases.ts';
 import { getProducts } from '../../lib/api/products.ts';
 import { getSuppliers } from '../../lib/api/suppliers.ts';
@@ -41,7 +41,7 @@ export function NewPurchasePage() {
   const { user } = useAuth();
   const [supplierId, setSupplierId] = useState<string>('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [arrivalDate, setArrivalDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [arrivalDate, setArrivalDate] = useState(() => toDateInput(new Date()));
   const [items, setItems] = useState<PurchaseItem[]>([]);
   const [variants, setVariants] = useState<VariantWithProduct[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);

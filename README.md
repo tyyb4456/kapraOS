@@ -4,11 +4,14 @@ Multi-tenant Fabric & Fashion Retail Management SaaS - KapraOS backend.
 
 Built step by step per the phased plan in the architecture docs
 (Foundation → Catalog → Inventory → Purchases → POS → Customer Khata →
-Supplier Payables → Accounting → Intelligence). Steps 1-10 are implemented:
-project foundation, catalog, inventory, suppliers & purchases, sales/POS,
-customer receivables (Khata), supplier payables (Khata), the general
-ledger (double-entry accounting), read-only reporting & financial
-statements, and the expense domain plus COGS ledger postings.
+Supplier Payables → Accounting → Intelligence). Implemented: catalog,
+inventory and opening stock, suppliers & purchases, sales/POS, returns,
+customer and supplier Khata, the general ledger (double-entry accounting),
+reporting & financial statements, expenses with COGS postings, employee
+invitations and roles, platform administration, and the AI assistant (text
+and voice).
+
+The step sections below describe each stage as it was built.
 
 ## Step 8 - General Ledger / Double-Entry Accounting
 
@@ -64,7 +67,7 @@ Payment-method → asset mapping is deterministic: `cash` → Cash; `card`,
 - **Database checks:** each ledger line is non-negative, non-zero, and exactly
   one of debit/credit.
 - **Duplicate protection:** a unique constraint on
-  `(shop_id, reference_type, reference_id, account_id)` makes posting
+  `(shop_id, reference_type, reference_id, account_id, revision)` makes posting
   idempotent - re-posting a sale/purchase/payment writes nothing new.
 - **Tenant isolation:** the composite foreign key
   `(account_id, shop_id) -> accounts(id, shop_id)` makes a cross-tenant ledger
@@ -111,7 +114,7 @@ accounting-reversal step).
 
 **Duplicate protection** is unchanged: the reference
 `("SALE_COGS", sale.id)` is unique per `(shop_id, reference_type,
-reference_id, account_id)`, so replaying a sale writes no second COGS
+reference_id, account_id, revision)`, so replaying a sale writes no second COGS
 group.
 
 New system accounts (added to `DEFAULT_ACCOUNTS` by
@@ -153,9 +156,11 @@ Expense (bank)
     → Dr Marketing Expense,  Cr Bank
 ```
 
-Posted expenses are **immutable**: there is no update or delete route,
-because a posted expense already has ledger entries and V1 has no
-reversal/void workflow (`step_10_desc.md` sections 16 and 37).
+Owners can edit or delete an expense (`PATCH` / `DELETE /expenses/{id}`).
+Sales, purchases and payments work the same way. Ledger lines are never
+deleted: the old posting is cancelled by an opposite entry dated the day of the
+change, and an edit then posts the new figures. Earlier periods therefore keep
+the profit they already reported.
 
 ### P&L is now fully ledger-derived
 
@@ -272,9 +277,10 @@ ledger.
 ### Balance sheet
 
 Assets / liabilities / equity come straight from ledger account balances (no
-`Cash = sales - expenses` shortcuts). Revenue and expense accounts are not yet
-closed into equity, so the report exposes `difference` explicitly rather than
-inventing balancing entries. COGS reduces `Inventory` and `Expenses` instead,
+`Cash = sales - expenses` shortcuts). V1 posts no closing entries, so profit or
+loss to date is reported as `accumulated_earnings` and included in
+`total_equity`. `difference` should always be zero; anything else means the
+ledger is out of balance. COGS reduces `Inventory` and `Expenses` instead,
 which the balance sheet reflects naturally through the account balances.
 
 ### Dashboard metrics
@@ -285,8 +291,8 @@ and today's net profit, receivables outstanding, payables outstanding,
 inventory quantity and estimated value. Receivables and payables reuse the
 Step 6/7 services, so the dashboard always agrees with the Khatas.
 
-**Not available in V1:** low stock (no reorder/minimum-stock field exists).
-"Today" is the current UTC day - no shop timezone is configured yet.
+Low stock counts variants at or below their reorder level, using the same rule
+as `GET /inventory?low_stock=true`. "Today" is the current UTC day - no shop timezone is configured yet.
 
 ### Reporting endpoints (read-only)
 
@@ -339,9 +345,43 @@ Python). Metrics the schema cannot support (active/inactive users,
 subscriptions/billing) are reported explicitly as unavailable instead of
 fabricated zeroes.
 
+## Deployment
+
+```bash
+docker compose --profile app up -d --build     # database, Redis and API
+docker compose --profile voice up -d --build   # the same plus the voice worker
+```
+
+Secrets are read from `backend/.env`. The API container applies migrations
+before it starts. If another project already uses a port, set `DB_PORT`,
+`REDIS_PORT` or `API_PORT`. For anything public, change the sample database
+password in `docker-compose.yml`, and set `DEBUG=false`.
+
+If the frontend is on a different domain from the API, set
+`CORS_ALLOWED_ORIGINS` (backend) to the frontend origin and `VITE_API_URL`
+(frontend build) to the API URL. Also list the frontend origin in
+`CLERK_AUTHORIZED_PARTIES`. Behind a shared domain with `/api` proxied to the
+API, CORS stays off.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the backend and frontend
+checks on every pull request and on pushes to `main`.
+
+## AI conversations
+
+Chat and voice threads, including approvals that are still waiting, are stored
+in PostgreSQL, so they survive a restart and work across several server
+processes. LangGraph creates its own `checkpoint*` tables on first use; Alembic
+does not manage them. Set `AI_CHECKPOINTER=memory` only for tests.
+
+```text
+POST /ai/chat                send a message
+GET  /ai/chat/{thread_id}    reload a conversation and its pending approval
+POST /ai/chat/resume         approve, edit or reject a pending action
+```
+
 ## Stack
 
-- Python 3.11+
+- Python 3.12+
 - FastAPI
 - SQLAlchemy 2.x (async, typed `Mapped[]` / `mapped_column()`)
 - asyncpg

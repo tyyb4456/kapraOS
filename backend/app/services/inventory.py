@@ -294,6 +294,21 @@ async def remove_stock(
     return movement
 
 
+async def set_reorder_level(
+    session: AsyncSession,
+    *,
+    shop_id: uuid.UUID,
+    variant_id: uuid.UUID,
+    reorder_level: Decimal,
+) -> Inventory:
+    """Set the low-stock threshold. Writes no movement: stock is unchanged."""
+
+    inventory = await get_or_create_inventory(session, shop_id, variant_id)
+    inventory.reorder_level = reorder_level
+    await session.flush()
+    return inventory
+
+
 async def adjust_stock(
     session: AsyncSession,
     *,
