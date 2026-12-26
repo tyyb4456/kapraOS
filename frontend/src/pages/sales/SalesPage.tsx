@@ -66,9 +66,8 @@ export function SalesPage() {
 
   const filteredSales = sales.filter((sale) => {
     if (paymentFilter !== 'all') {
-      const hasKhataBadge =
-        !sale.payment_method ||
-        (Number(sale.paid_amount ?? 0) === 0 && Number(sale.due_amount ?? 0) > 0);
+      // Part-paid bills count too: the rest of the bill is on khata.
+      const hasKhataBadge = !sale.payment_method || Number(sale.due_amount ?? 0) > 0;
       if (paymentFilter === 'khata') {
         if (!hasKhataBadge && (sale.payment_method as string | null | undefined) !== 'khata') return false;
       } else {
@@ -334,7 +333,14 @@ export function SalesPage() {
                   <TableCell className="font-medium text-zinc-900">
                     {sale.customer_name || 'Walk-in Customer'}
                   </TableCell>
-                  <TableCell>{getPaymentMethodBadge(sale.payment_method, toNum(sale.paid_amount), toNum(sale.due_amount))}</TableCell>
+                  <TableCell>
+                    {getPaymentMethodBadge(sale.payment_method, toNum(sale.paid_amount), toNum(sale.due_amount))}
+                    {toNum(sale.paid_amount) > 0 && toNum(sale.due_amount) > 0 && (
+                      <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                        {formatCurrency(toNum(sale.due_amount))} on khata
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell align="right" className="font-tabular text-zinc-600">
                     {formatCurrency(toNum(sale.subtotal))}
                   </TableCell>

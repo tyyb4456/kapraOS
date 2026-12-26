@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { NewSalePage } from '../NewSalePage.tsx';
@@ -21,13 +21,63 @@ vi.mock('../../../lib/api/customers.ts', () => ({
   ]),
 }));
 
-describe('NewSalePage credit limit', () => {
+async function openWithOneItem() {
+  render(<MemoryRouter><NewSalePage /></MemoryRouter>);
+  await screen.findByText(/^Ali/);
+  fireEvent.click(screen.getByText('Add Item'));
+  fireEvent.click(await screen.findByText('Black Lawn'));
+}
+
+const selectAli = () =>
+  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'c1' } });
+const receive = (amount: string) =>
+  fireEvent.change(screen.getByLabelText(/amount received/i), { target: { value: amount } });
+const complete = () => fireEvent.submit(document.querySelector('form')!);
+
+describe('NewSalePage payments', () => {
+  beforeEach(() => createSale.mockClear());
+
+  it('sends the full bill when the amount is left blank', async () => {
+    await openWithOneItem();
+    complete();
+    await waitFor(() =>
+      expect(createSale).toHaveBeenCalledWith(
+        expect.objectContaining({ payments: [{ amount: 800, method: 'cash' }] }),
+      ),
+    );
+  });
+
+  it('puts the rest of a part payment on the customer khata', async () => {
+    await openWithOneItem();
+    receive('200');
+    complete();
+    expect(await screen.findByText(/600 of this bill is unpaid/)).toBeTruthy();
+    expect(createSale).not.toHaveBeenCalled();
+
+    selectAli();
+    expect(screen.getByRole('alert').textContent).toMatch(/2,100.*100.*2,000/);
+    complete();
+    await waitFor(() =>
+      expect(createSale).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customer_id: 'c1',
+          payments: [{ amount: 200, method: 'cash' }],
+        }),
+      ),
+    );
+  });
+
+  it('refuses more than the bill', async () => {
+    await openWithOneItem();
+    receive('900');
+    complete();
+    expect(await screen.findByText(/must be between 0 and/)).toBeTruthy();
+    expect(createSale).not.toHaveBeenCalled();
+  });
+
   it('warns about a khata sale over the limit but still posts it', async () => {
-    render(<MemoryRouter><NewSalePage /></MemoryRouter>);
-    await screen.findByText(/^Ali/);
-    fireEvent.click(screen.getByText('Add Item'));
-    fireEvent.click(await screen.findByText('Black Lawn'));
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'c1' } });
+    await openWithOneItem();
+    selectAli();
     expect(screen.queryByRole('alert')).toBeNull();
 
     fireEvent.click(screen.getByText('Customer Khata'));

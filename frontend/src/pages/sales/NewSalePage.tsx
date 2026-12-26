@@ -44,6 +44,8 @@ export function NewSalePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [paymentMethod, setPaymentMethod] = useState<SettlementOption>('cash');
+  // Blank means the bill is paid in full.
+  const [amountReceived, setAmountReceived] = useState('');
   const [customerId, setCustomerId] = useState<string>('walk_in');
   const [customerPhone, setCustomerPhone] = useState('');
   const [items, setItems] = useState<SaleItem[]>([]);
@@ -99,11 +101,18 @@ export function NewSalePage() {
   // server-computed total by a cent.
   const netTotal = roundMoney(items.reduce((sum, item) => sum + lineTotal(item), 0));
 
+  const paidNow =
+    paymentMethod === 'khata'
+      ? 0
+      : amountReceived.trim() === ''
+      ? netTotal
+      : roundMoney(Number(amountReceived));
+  const dueOnKhata = roundMoney(netTotal - paidNow);
+
   // A limit of 0 or none means the shop has not set one for this customer.
-  const khataCustomer =
-    paymentMethod === 'khata' ? customers.find(c => c.id === customerId) : undefined;
+  const khataCustomer = dueOnKhata > 0 ? customers.find(c => c.id === customerId) : undefined;
   const creditLimit = Number(khataCustomer?.credit_limit ?? 0);
-  const khataAfterSale = roundMoney(Number(khataCustomer?.current_balance ?? 0) + netTotal);
+  const khataAfterSale = roundMoney(Number(khataCustomer?.current_balance ?? 0) + dueOnKhata);
   const overLimitBy = creditLimit > 0 ? roundMoney(khataAfterSale - creditLimit) : 0;
 
   const handleAddItem = (variant: VariantWithProduct) => {
@@ -165,8 +174,17 @@ export function NewSalePage() {
       return;
     }
 
-    if (paymentMethod === 'khata' && (customerId === 'walk_in' || !customerId)) {
-      setError('Please select a customer account to sell on Customer Khata (credit).');
+    if (paidNow < 0 || dueOnKhata < 0) {
+      setError(`Amount received must be between 0 and ${formatCurrency(netTotal)}.`);
+      return;
+    }
+
+    if (dueOnKhata > 0 && (customerId === 'walk_in' || !customerId)) {
+      setError(
+        paymentMethod === 'khata'
+          ? 'Please select a customer account to sell on Customer Khata (credit).'
+          : `Please select a customer account: ${formatCurrency(dueOnKhata)} of this bill is unpaid and goes on Khata.`,
+      );
       return;
     }
 
@@ -184,11 +202,11 @@ export function NewSalePage() {
         customer_id: customerId === 'walk_in' ? undefined : customerId,
         discount: 0,
         payments:
-          paymentMethod === 'khata'
+          paymentMethod === 'khata' || paidNow === 0
             ? []
             : [
                 {
-                  amount: netTotal,
+                  amount: paidNow,
                   method: paymentMethod,
                 },
               ],
@@ -549,9 +567,33 @@ export function NewSalePage() {
                       EasyPaisa
                     </button>
                   </div>
-                  {paymentMethod === 'khata' && customerId === 'walk_in' && (
+                  {paymentMethod !== 'khata' && (
+                    <Input
+                      label="Amount received now (Rs)"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max={netTotal}
+                      value={amountReceived}
+                      placeholder={String(netTotal)}
+                      onChange={e => setAmountReceived(e.target.value)}
+                      helperText="Leave blank if the bill is paid in full."
+                      error={
+                        dueOnKhata < 0
+                          ? `More than the bill of ${formatCurrency(netTotal)}.`
+                          : undefined
+                      }
+                    />
+                  )}
+                  {paymentMethod !== 'khata' && dueOnKhata > 0 && (
+                    <div className="flex justify-between text-xs font-semibold text-amber-700 dark:text-amber-300">
+                      <span>Remaining on Khata</span>
+                      <span className="font-tabular">{formatCurrency(dueOnKhata)}</span>
+                    </div>
+                  )}
+                  {dueOnKhata > 0 && customerId === 'walk_in' && (
                     <p className="text-[11px] text-amber-600 font-medium">
-                      ⚠️ Please select a Customer Account above to post this sale to Khata.
+                      ⚠️ Please select a Customer Account above to put {formatCurrency(dueOnKhata)} on Khata.
                     </p>
                   )}
                   {paymentMethod === 'khata' && customerId !== 'walk_in' && (
@@ -586,7 +628,7 @@ export function NewSalePage() {
                     ? 'Processing...'
                     : paymentMethod === 'khata'
                     ? `Post to Khata (${formatCurrency(netTotal)})`
-                    : `Complete Sale (${formatCurrency(netTotal)})`}
+                    : `Complete Sale (${formatCurrency(paidNow)} received)`}
                 </Button>
               </CardContent>
             </Card>
