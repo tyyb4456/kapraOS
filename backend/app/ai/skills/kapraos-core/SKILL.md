@@ -5,7 +5,7 @@ description: >-
   Use for any request about shops, sales, purchases, inventory, customers,
   suppliers, khata/udhaar, payments, expenses, or accounting. Covers domain
   vocabulary (meter, gaz, thaan, jora, udhaar, khata) and the hard rules:
-  tenant isolation, services-over-raw-DB, and read-only analytics.
+  tenant isolation, services-over-raw-DB, and tool-only reporting.
 ---
 
 # kapraos-core
@@ -37,7 +37,7 @@ Core domain knowledge for the KapraOS shop assistant. Keep responses grounded in
 
 1. Tenant (`shop_id`) comes from authenticated backend context. Never ask the user for it, never change it.
 2. Business mutations go through approved domain tools/services only. Never write raw SQL for transactions, never mutate the DB directly.
-3. Analytics is SELECT-only and always filtered by `shop_id`.
+3. Reports and analytics come only from the read tools, which are always scoped to the shop.
 4. Side-effecting operations (EXECUTE) require human approval (HITL).
 5. Follow deterministic backend rules (server-calculated totals, payment→account mapping, double-entry balance).
 6. When information is ambiguous (which "Ali"? which "black lawn"? how many gaz?), resolve via safe reads or ask for clarification.

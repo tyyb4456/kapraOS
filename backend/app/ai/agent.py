@@ -4,7 +4,7 @@ Uses the current documented ``create_deep_agent`` API
 (deepagents 0.7.x, verified against the installed 0.7.19):
 
 * ``create_deep_agent(model=..., tools=..., system_prompt=...,
-  subagents=..., interrupt_on=..., checkpointer=...)``
+  interrupt_on=..., checkpointer=...)``
 * Human-in-the-loop via ``interrupt_on={"<tool>": True}`` plus a
   LangGraph checkpointer (``MemorySaver``), resumed with
   ``Command(resume={"decisions": [...]})`` on the same ``thread_id``
@@ -13,7 +13,6 @@ Uses the current documented ``create_deep_agent`` API
   ``app/ai/skills/kapraos-core/SKILL.md``), loaded from disk through
   ``FilesystemBackend`` and the ``skills=[...]`` argument — exactly the
   documented pattern.
-* One custom ``analytics`` subagent spec (read-only boundary).
 
 Conceptual flow::
 
@@ -25,7 +24,6 @@ from pathlib import Path
 from typing import Any
 
 from app.ai.config import get_ai_settings
-from app.ai.subagents.analytics import build_analytics_subagent_spec
 from app.ai.tools.business_reads import READ_TOOL_NAMES
 from app.ai.tools.expenses_write import RECORD_EXPENSE_TOOL_NAME
 from app.ai.tools.payments_write import RECORD_PAYMENT_TOOL_NAME
@@ -47,7 +45,7 @@ Core rules:
 4. Never write raw SQL for transactional operations.
 5. Never directly mutate the database.
 6. Business mutations must go through approved domain tools/services.
-7. Read-only analytics may use the analytics subagent (SELECT-only, always filtered by shop_id).
+7. Answer reports and analytics questions only with the business read tools.
 8. Side-effecting operations (EXECUTE) require human approval (HITL) before running.
 9. Follow deterministic backend business rules (server-calculated totals, payment mapping, double-entry balance).
 10. Never perform accounting manipulation directly.
@@ -576,7 +574,6 @@ def build_master_agent(
         model=resolved_model,
         tools=tools,
         system_prompt=system_prompt,
-        subagents=[build_analytics_subagent_spec()],
         backend=resolved_backend,
         skills=list(SKILLS_SOURCE_PATHS),
         interrupt_on=interrupt_on,
