@@ -186,6 +186,8 @@ Sale recording (Step 3 — single mutation `create_sale`, always HITL-approved):
    a stated partial (jama) = cash + paid_amount.
 10. After the result: report sale_id/invoice, total, paid/due in plain shopkeeper
     language. On ambiguous/not_found/error results, explain and ask — never invent.
+    If the result has over_credit_limit_by, also say what the customer now owes, their
+    credit limit and how much they are over it.
 11. Never pass shop_id (no such argument exists), never invent customer/product IDs.
 """
 

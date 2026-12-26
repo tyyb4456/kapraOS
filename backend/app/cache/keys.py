@@ -231,11 +231,20 @@ def expense_list_key(
     *,
     start: str | None = None,
     end: str | None = None,
+    category: str | None = None,
+    search: str | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> str:
     digest = filters_hash(
-        {"start": start, "end": end, "limit": limit, "offset": offset}
+        {
+            "start": start,
+            "end": end,
+            "category": category,
+            "search": search,
+            "limit": limit,
+            "offset": offset,
+        }
     )
     return f"{shop_prefix(shop_id)}:expenses:list:{digest}"
 

@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, status
 from app.api.dependencies import DbSession, Owner, ShopId
 from app.cache import keys as cache_keys
 from app.cache import service as cache_service
+from app.models.expense import ExpenseCategory
 from app.schemas.expenses import CreateExpenseRequest, ExpenseResponse, UpdateExpenseRequest
 from app.services import expenses as expenses_service
 from app.services.expenses import (
@@ -103,13 +104,18 @@ async def list_expenses(
     end_date: Annotated[
         datetime | None, Query(description="Inclusive upper bound on expense date.")
     ] = None,
+    category: ExpenseCategory | None = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[ExpenseResponse]:
+    term = (search or "").strip() or None
     cache_key = cache_keys.expense_list_key(
         shop_id,
         start=start_date.isoformat() if start_date is not None else None,
         end=end_date.isoformat() if end_date is not None else None,
+        category=category.value if category is not None else None,
+        search=term,
         limit=limit,
         offset=offset,
     )
@@ -125,6 +131,8 @@ async def list_expenses(
             shop_id=shop_id,
             start_date=start_date,
             end_date=end_date,
+            category=category,
+            search=term,
             limit=limit,
             offset=offset,
         )

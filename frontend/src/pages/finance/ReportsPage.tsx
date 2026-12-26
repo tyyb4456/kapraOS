@@ -19,9 +19,19 @@ import {
 } from '../../components/ui/index.ts';
 import { formatCurrency } from '../../lib/formatters.ts';
 import { getFinancialSummary } from '../../lib/api/reports.ts';
+import { getShopSettings } from '../../lib/api/shops.ts';
+import { PrintableReport } from '../../components/reports/PrintableReport.tsx';
 import type { FinancialSummary } from '../../types/index.ts';
 
+const PERIOD_LABELS: Record<string, string> = {
+  today: 'Today',
+  this_week: 'This Week',
+  this_month: 'This Month',
+  this_year: 'This Fiscal Year',
+};
+
 export function ReportsPage() {
+  const [shopName, setShopName] = useState('');
   const [period, setPeriod] = useState('this_month');
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,6 +42,7 @@ export function ReportsPage() {
       try {
         setLoading(true);
         setError(null);
+        setSummary(null);
         const data = await getFinancialSummary(period);
         setSummary(data);
       } catch (err) {
@@ -42,6 +53,12 @@ export function ReportsPage() {
     };
     loadSummary();
   }, [period]);
+
+  useEffect(() => {
+    getShopSettings()
+      .then((shop) => setShopName(shop.name))
+      .catch(() => undefined);
+  }, []);
 
   return (
     <>
@@ -65,12 +82,19 @@ export function ReportsPage() {
               onChange={(e) => setPeriod(e.target.value)}
               className="w-40"
             >
-              <option value="today">Today</option>
-              <option value="this_week">This Week</option>
-              <option value="this_month">This Month</option>
-              <option value="this_year">This Fiscal Year</option>
+              {Object.entries(PERIOD_LABELS).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </Select>
-            <Button variant="outline" size="sm" leftIcon={<Download />} >
+            <Button
+              variant="outline"
+              size="sm"
+              leftIcon={<Download />}
+              onClick={() => window.print()}
+              disabled={loading || !summary}
+            >
               Export PDF
             </Button>
           </div>
@@ -259,6 +283,13 @@ export function ReportsPage() {
         </TabContent>
       </Tabs>
       </PageContainer>
+      {summary && !loading && (
+        <PrintableReport
+          shopName={shopName || 'KapraOS'}
+          periodLabel={PERIOD_LABELS[period]}
+          summary={summary}
+        />
+      )}
     </>
   );
 }

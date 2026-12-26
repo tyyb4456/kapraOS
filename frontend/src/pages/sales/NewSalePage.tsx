@@ -99,6 +99,13 @@ export function NewSalePage() {
   // server-computed total by a cent.
   const netTotal = roundMoney(items.reduce((sum, item) => sum + lineTotal(item), 0));
 
+  // A limit of 0 or none means the shop has not set one for this customer.
+  const khataCustomer =
+    paymentMethod === 'khata' ? customers.find(c => c.id === customerId) : undefined;
+  const creditLimit = Number(khataCustomer?.credit_limit ?? 0);
+  const khataAfterSale = roundMoney(Number(khataCustomer?.current_balance ?? 0) + netTotal);
+  const overLimitBy = creditLimit > 0 ? roundMoney(khataAfterSale - creditLimit) : 0;
+
   const handleAddItem = (variant: VariantWithProduct) => {
     const existingIndex = items.findIndex(i => i.variant_id === variant.id);
     if (existingIndex >= 0) {
@@ -551,6 +558,19 @@ export function NewSalePage() {
                     <p className="text-[11px] text-zinc-500">
                       ℹ️ Bill will be added to the customer's Khata receivable.
                     </p>
+                  )}
+                  {overLimitBy > 0 && khataCustomer && (
+                    <div
+                      role="alert"
+                      className="flex gap-2 rounded-md border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200"
+                    >
+                      <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                      <span>
+                        {khataCustomer.name} will owe {formatCurrency(khataAfterSale)}, which is{' '}
+                        {formatCurrency(overLimitBy)} over the {formatCurrency(creditLimit)} credit
+                        limit. You can still post this sale.
+                      </span>
+                    </div>
                   )}
                 </div>
 

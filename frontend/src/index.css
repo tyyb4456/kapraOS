@@ -942,3 +942,58 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* Printing: a page with a .print-report prints only that sheet. */
+.print-report {
+  display: none;
+}
+
+@media print {
+  body:has(> .print-report) > :not(.print-report) {
+    display: none !important;
+  }
+
+  html:has(.print-report),
+  body:has(> .print-report) {
+    background: #fff !important;
+    color-scheme: light !important; /* dark mode would print black margins */
+  }
+
+  .print-report {
+    display: block;
+    color: #000;
+    font-size: 11pt;
+    line-height: 1.5;
+  }
+
+  .print-report h1 {
+    font-size: 20pt;
+    font-weight: 700;
+  }
+
+  .print-report h2 {
+    margin: 18pt 0 4pt;
+    font-size: 13pt;
+    font-weight: 600;
+  }
+
+  .print-report table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .print-report td {
+    padding: 5pt 0;
+    border-bottom: 1px solid #ccc;
+  }
+
+  .print-report td:last-child {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .print-report-total td {
+    border-bottom-color: #000;
+    font-weight: 700;
+  }
+}

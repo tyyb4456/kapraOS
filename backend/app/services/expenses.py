@@ -212,13 +212,15 @@ async def list_expenses(
     shop_id: uuid.UUID,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
+    category: ExpenseCategory | None = None,
+    search: str | None = None,
     limit: int | None = None,
     offset: int = 0,
 ) -> ExpenseList:
     """List a shop's expenses, newest first.
 
     Both dates are inclusive and filter on `expense_date` (the business date),
-    not `created_at`. `total` counts the filtered window ignoring pagination so
+    not `created_at`. `search` matches the description. `total` counts the filtered window ignoring pagination so
     a caller can page through it.
     """
 
@@ -236,6 +238,10 @@ async def list_expenses(
         base = base.where(Expense.expense_date >= start_date)
     if end_date is not None:
         base = base.where(Expense.expense_date <= end_date)
+    if category is not None:
+        base = base.where(Expense.category == category)
+    if search:
+        base = base.where(Expense.description.icontains(search, autoescape=True))
 
     total = (
         await session.execute(select(func.count()).select_from(base.subquery()))

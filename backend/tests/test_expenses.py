@@ -717,3 +717,40 @@ async def test_expense_can_be_edited_and_voided(
         f"/expenses/{expense.id}", headers=_headers(fixture.shop.id)
     )
     assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_expense_list_filters_the_whole_history(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    fixture = await _make_shop(api_session)
+    rent = await _expense(api_session, fixture, description="October dukaan rent")
+    bill = await _expense(
+        api_session,
+        fixture,
+        category=ExpenseCategory.UTILITIES,
+        description="Bijli 100% paid",
+    )
+    api_session.add(
+        User(
+            clerk_user_id="mock_clerk_id",
+            shop_id=fixture.shop.id,
+            name="Mock User",
+            email="mock@example.com",
+            role=UserRole.OWNER,
+        )
+    )
+    await api_session.flush()
+
+    async def ids(**params: str) -> list[str]:
+        response = await mocked_api_client.get("/expenses", params=params)
+        assert response.status_code == 200, response.text
+        return [row["id"] for row in response.json()]
+
+    assert await ids(search="DUKAAN") == [str(rent.id)]
+    assert await ids(search="%") == [str(bill.id)]
+    assert await ids(category="utilities") == [str(bill.id)]
+    assert await ids(category="utilities", search="rent") == []
+    assert (
+        await mocked_api_client.get("/expenses", params={"category": "nope"})
+    ).status_code == 422
