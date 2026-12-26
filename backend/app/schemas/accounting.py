@@ -55,6 +55,7 @@ class LedgerEntryResponse(BaseModel):
     running_balance: Decimal
     reference_type: str
     reference_id: uuid.UUID
+    is_reversal: bool = False
 
 
 class AccountLedgerResponse(BaseModel):

@@ -592,6 +592,10 @@ async def get_dashboard_summary(
         )
     ).one()
 
+    # Profit uses ledger revenue, like the P&L. Correcting an older sale today
+    # reverses its revenue and its cost today; mixing ledger cost with the
+    # sales table would count only half of that correction.
+    revenue_today = await _revenue_for_period(session, shop_id, day_start, day_end)
     cogs_today = await _expense_activity_for_period(
         session, shop_id, day_start, day_end, include_cogs=True
     )
@@ -672,8 +676,6 @@ async def get_dashboard_summary(
     today_sales = _money(sales_row[0])
 
     # Returns created today (any original sale) reduce today's net sales.
-    # COGS/expenses above are already ledger-net (they include SALE_RETURN
-    # reversals), so profits must use net sales to stay consistent.
     from app.models.returns import SaleReturn as _SaleReturn
 
     returns_row = (
@@ -738,9 +740,9 @@ async def get_dashboard_summary(
         today_purchase_returns_count=today_purchase_returns_count,
         today_net_purchases=today_net_purchases,
         today_cogs=cogs_today,
-        today_gross_profit=_money(today_net_sales - cogs_today),
+        today_gross_profit=_money(revenue_today - cogs_today),
         today_expenses=expenses_today,
-        today_net_profit=_money(today_net_sales - cogs_today - expenses_today),
+        today_net_profit=_money(revenue_today - cogs_today - expenses_today),
         receivables_outstanding=receivables,
         payables_outstanding=payables,
         inventory_quantity=Decimal(inventory_row[0]),
@@ -752,6 +754,8 @@ async def get_dashboard_summary(
             "configured yet.",
             "Payments received counts all non-supplier payments, including "
             "POS sale payments.",
+            "Profit is ledger-based: correcting an older document today "
+            "changes today's profit, not today's sales.",
         ),
     )
 

@@ -494,13 +494,7 @@ async def update_purchase(
             payment.supplier_id = new_supplier_id
         await session.flush()
 
-    await accounting_service.delete_postings_for_reference(
-        session,
-        shop_id=shop_id,
-        reference_id=purchase.id,
-        reference_types=[accounting_service.REFERENCE_PURCHASE],
-    )
-    await accounting_service.post_purchase(session, purchase=purchase)
+    await accounting_service.post_purchase(session, purchase=purchase, replace=True)
 
     return purchase
 
@@ -508,14 +502,14 @@ async def update_purchase(
 async def delete_purchase(
     session: AsyncSession, *, shop_id: uuid.UUID, purchase_id: uuid.UUID
 ) -> None:
-    """Void a purchase: pull its stock back out, drop ledger + payments, delete.
+    """Void a purchase: pull its stock back out, reverse its ledger, delete.
 
     The original PURCHASE movements stay for the audit trail; a compensating
     ADJUSTMENT movement (reference PURCHASE_VOID) removes each line again.
     When the goods were already sold and stock is insufficient, the void is
     rejected with `InsufficientStockError` rather than driving inventory
-    negative. Ledger groups PURCHASE plus SUPPLIER_PAYMENT groups for every
-    allocated payment are removed, then the payments, items and header.
+    negative. The ledger groups of the purchase and of every allocated
+    payment are reversed, then the payments, items and header are deleted.
     """
 
     purchase = await _get_purchase_for_update(session, shop_id, purchase_id)
@@ -537,12 +531,10 @@ async def delete_purchase(
         )
 
     payment_ids = [p.id for p in purchase.payments]
-    await accounting_service.delete_postings_for_reference(
-        session, shop_id=shop_id, reference_id=purchase.id
-    )
-    for payment_id in payment_ids:
-        await accounting_service.delete_postings_for_reference(
-            session, shop_id=shop_id, reference_id=payment_id
+    reason = f"Reversal: purchase {purchase.invoice_number or purchase.id} deleted"
+    for reference_id in [purchase.id, *payment_ids]:
+        await accounting_service.reverse_postings(
+            session, shop_id=shop_id, reference_id=reference_id, description=reason
         )
     for payment in list(purchase.payments):
         await session.delete(payment)

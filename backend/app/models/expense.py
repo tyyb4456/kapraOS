@@ -14,10 +14,8 @@ without inventing anything around it:
   management, and a future step can add one without rewriting history.
 * Money is `NUMERIC(14,2)`, never Float, matching every other financial table.
 
-A posted expense is **immutable**. There is no reversal/void workflow in V1, so
-deleting an expense would leave its ledger entries behind and silently corrupt
-the statements the ledger feeds; `step_10_desc.md` sections 16 and 37 say to
-treat posted expenses as immutable instead.
+Edit or delete an expense only through `app.services.expenses`, which reverses
+its ledger group. Deleting the row directly would leave the ledger wrong.
 """
 
 import uuid

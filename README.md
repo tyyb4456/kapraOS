@@ -67,7 +67,7 @@ Payment-method → asset mapping is deterministic: `cash` → Cash; `card`,
 - **Database checks:** each ledger line is non-negative, non-zero, and exactly
   one of debit/credit.
 - **Duplicate protection:** a unique constraint on
-  `(shop_id, reference_type, reference_id, account_id)` makes posting
+  `(shop_id, reference_type, reference_id, account_id, revision)` makes posting
   idempotent - re-posting a sale/purchase/payment writes nothing new.
 - **Tenant isolation:** the composite foreign key
   `(account_id, shop_id) -> accounts(id, shop_id)` makes a cross-tenant ledger
@@ -114,7 +114,7 @@ accounting-reversal step).
 
 **Duplicate protection** is unchanged: the reference
 `("SALE_COGS", sale.id)` is unique per `(shop_id, reference_type,
-reference_id, account_id)`, so replaying a sale writes no second COGS
+reference_id, account_id, revision)`, so replaying a sale writes no second COGS
 group.
 
 New system accounts (added to `DEFAULT_ACCOUNTS` by
@@ -157,9 +157,10 @@ Expense (bank)
 ```
 
 Owners can edit or delete an expense (`PATCH` / `DELETE /expenses/{id}`).
-Sales, purchases and payments work the same way: the document's ledger lines
-are deleted and, for an edit, posted again in the same transaction. No
-reversal entry is kept, so the ledger does not record that a change happened.
+Sales, purchases and payments work the same way. Ledger lines are never
+deleted: the old posting is cancelled by an opposite entry dated the day of the
+change, and an edit then posts the new figures. Earlier periods therefore keep
+the profit they already reported.
 
 ### P&L is now fully ledger-derived
 
