@@ -345,6 +345,27 @@ Python). Metrics the schema cannot support (active/inactive users,
 subscriptions/billing) are reported explicitly as unavailable instead of
 fabricated zeroes.
 
+## Deployment
+
+```bash
+docker compose --profile app up -d --build     # database, Redis and API
+docker compose --profile voice up -d --build   # the same plus the voice worker
+```
+
+Secrets are read from `backend/.env`. The API container applies migrations
+before it starts. If another project already uses a port, set `DB_PORT`,
+`REDIS_PORT` or `API_PORT`. For anything public, change the sample database
+password in `docker-compose.yml`, and set `DEBUG=false`.
+
+If the frontend is on a different domain from the API, set
+`CORS_ALLOWED_ORIGINS` (backend) to the frontend origin and `VITE_API_URL`
+(frontend build) to the API URL. Also list the frontend origin in
+`CLERK_AUTHORIZED_PARTIES`. Behind a shared domain with `/api` proxied to the
+API, CORS stays off.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the backend and frontend
+checks on every pull request and on pushes to `main`.
+
 ## AI conversations
 
 Chat and voice threads, including approvals that are still waiting, are stored

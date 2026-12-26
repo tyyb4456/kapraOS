@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # relative path and the frontend builds the URL from window.location.
     frontend_base_url: str = ""
 
+    # Browser origins allowed to call the API directly, comma-separated.
+    # Empty = no CORS headers (frontend and API share a domain via a proxy).
+    cors_allowed_origins: str = ""
+
     # Clerk configuration
     clerk_secret_key: str = ""
     clerk_jwt_key: str = ""
@@ -62,6 +66,15 @@ class Settings(BaseSettings):
         if not self.clerk_authorized_parties:
             return []
         return [p.strip() for p in self.clerk_authorized_parties.split(",") if p.strip()]
+
+    @property
+    def cors_allowed_origins_list(self) -> list[str]:
+        """Parse allowed browser origins from comma-separated env var."""
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.cors_allowed_origins.split(",")
+            if origin.strip()
+        ]
 
     @property
     def shop_tz(self) -> str:
