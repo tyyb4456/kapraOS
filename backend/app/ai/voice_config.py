@@ -49,17 +49,14 @@ class VoiceSettings(BaseSettings):
     # independent, swappable without touching business logic).
     #
     # STT default: Deepgram Nova-3. Rationale (verified against the current
-    # https://docs.livekit.io/agents/models/stt/ table): it is the Inference
-    # STT with the widest language coverage that explicitly lists Urdu
-    # (``ur``) alongside English, Hindi and Arabic, plus a ``multi`` mode
-    # for English+Urdu mixed speech and Roman Urdu transliterations. The
+    # https://docs.livekit.io/agents/models/stt/ table): it
+    # explicitly lists Urdu (``ur``). The
     # quickstart default (AssemblyAI Universal-3.5 Pro, ``en``-pinned) would
     # force English-only transcription and drop Urdu input.
     voice_stt_model: str = "deepgram/nova-3"
-    # ``multi`` = auto-detect across the model's supported languages
-    # (covers en/ur/hi/ar mixes common in Pakistani shops). Pin to ``"ur"``
-    # or ``"en"`` only when debugging a single language.
-    voice_stt_language: str = "multi"
+    # Nova-3 supports Urdu only as its own language code. ``multi`` covers
+    # Hindi and English but not Urdu; use it only for shops that need those.
+    voice_stt_language: str = "ur"
     # Session LLM placeholder. The voice path overrides ``llm_node`` to
     # delegate every turn to the KapraOS Master Deep Agent, so this model is
     # only a constructor fallback and never the brain. Kept on Inference so
@@ -75,6 +72,8 @@ class VoiceSettings(BaseSettings):
     # shop picks a preferred voice from the provider catalogue; never
     # hardcode customer data here.
     voice_tts_voice: str = ""
+    # Spoken language code (e.g. ``ur``). Empty = the model's default.
+    voice_tts_language: str = ""
 
 
 @lru_cache

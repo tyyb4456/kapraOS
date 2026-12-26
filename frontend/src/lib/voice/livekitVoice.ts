@@ -11,7 +11,7 @@ import {
 export const VOICE_DATA_TOPIC = 'kapraos.voice';
 
 export interface VoiceControlMessage {
-  type: 'approval_pending' | 'reply_done';
+  type: 'approval_pending' | 'reply_done' | 'approval_failed';
   thread_id: string;
   reply?: string;
   actions?: Array<{ name: string; args: Record<string, unknown>; allowed_decisions: string[] }>;

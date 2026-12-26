@@ -47,6 +47,7 @@ load_dotenv(".env")
 from app.ai.voice_adapter import (
     VOICE_DATA_TOPIC,
     VoiceAgentError,
+    VoiceNoPendingApprovalError,
     new_voice_thread_id,
     resume_voice_turn,
     run_voice_turn,
@@ -89,6 +90,9 @@ VOICE_ERROR_FALLBACK = "Maazrat, abhi jawab nahi de saka. Dobara koshish karein.
 VOICE_NOTHING_PENDING = (
     "Is waqt koi approval pending nahi hai. Aap apna sawal dobara pooch sakte hain."
 )
+
+# Spoken when the shopkeeper keeps talking while an approval is waiting.
+VOICE_APPROVAL_WAITING = "Pehle screen par approve ya reject karein."
 
 
 def parse_voice_identity(identity: str) -> uuid.UUID:
@@ -228,6 +232,10 @@ class KapraVoiceAgent(Agent):  # type: ignore[misc]
         )
         self._voice_model: Any = None
         self._voice_threads: dict[str, str] = {}
+        # Actions waiting for a tap, and a lock so that a second tap (or a new
+        # utterance) can never run against a turn that is still in progress.
+        self._pending: list[dict[str, Any]] = []
+        self._turn_lock = asyncio.Lock()
 
     async def _turn_context(self) -> tuple[Any, str]:
         """Resolve (user, thread_id) for the current room, server-side."""
@@ -254,35 +262,52 @@ class KapraVoiceAgent(Agent):  # type: ignore[misc]
             yield "Maazrat, main sun nahi saka. Dobara farmaein."
             return
         try:
-            user, thread_id = await self._turn_context()
-            if self._voice_model is None:
-                self._voice_model = resolve_voice_model()
-            from app.database.session import AsyncSessionLocal
-
-            async with AsyncSessionLocal() as db:
-                turn = await run_voice_turn(
-                    db=db,
-                    user=user,
-                    model=self._voice_model,
-                    transcript=transcript,
-                    thread_id=thread_id,
-                )
-            if turn.status == "paused":
-                await _publish_voice_event(
-                    self,
-                    {
-                        "type": "approval_pending",
-                        "thread_id": turn.thread_id,
-                        "actions": turn.pending,
-                    },
-                )
-            yield turn.reply or VOICE_ERROR_FALLBACK
+            async with self._turn_lock:
+                reply = await self._answer(transcript)
+            yield reply
         except VoiceAgentError as exc:
             logger.warning("Voice turn failed safely: %s", exc)
             yield VOICE_ERROR_FALLBACK
         except Exception:
             logger.exception("Unexpected voice turn failure")
             yield VOICE_ERROR_FALLBACK  # never drop the voice session
+
+    async def _answer(self, transcript: str) -> str:
+        """Run one Master Agent turn and return the text to speak."""
+        user, thread_id = await self._turn_context()
+        if self._pending:
+            await _publish_voice_event(
+                self,
+                {
+                    "type": "approval_pending",
+                    "thread_id": thread_id,
+                    "actions": self._pending,
+                },
+            )
+            return VOICE_APPROVAL_WAITING
+        if self._voice_model is None:
+            self._voice_model = resolve_voice_model()
+        from app.database.session import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as db:
+            turn = await run_voice_turn(
+                db=db,
+                user=user,
+                model=self._voice_model,
+                transcript=transcript,
+                thread_id=thread_id,
+            )
+        if turn.status == "paused":
+            self._pending = turn.pending
+            await _publish_voice_event(
+                self,
+                {
+                    "type": "approval_pending",
+                    "thread_id": turn.thread_id,
+                    "actions": turn.pending,
+                },
+            )
+        return turn.reply or VOICE_ERROR_FALLBACK
 
 
 async def _publish_voice_event(agent: Any, payload: dict[str, Any]) -> None:
@@ -294,9 +319,12 @@ async def _publish_voice_event(agent: Any, payload: dict[str, Any]) -> None:
     """
     try:
         session = getattr(agent, "session", None)
-        room = getattr(session, "room", None) if session is not None else None
+        # AgentSession has no ``room``; the joined room lives on its RoomIO.
+        room_io = getattr(session, "room_io", None) if session is not None else None
+        room = getattr(room_io, "room", None)
         local = getattr(room, "local_participant", None) if room is not None else None
         if local is None:
+            logger.warning("Voice event not sent: no joined room.")
             return
         publish = getattr(local, "publish_data", None)
         if publish is None:
@@ -349,45 +377,48 @@ async def _handle_voice_decisions(
     if str(payload.get("thread_id", thread_id)) != thread_id:
         logger.warning("Ignoring voice decisions for a foreign thread.")
         return
-    try:
-        if agent._voice_model is None:
-            agent._voice_model = resolve_voice_model()
-        from app.database.session import AsyncSessionLocal
+    async with agent._turn_lock:
+        try:
+            if agent._voice_model is None:
+                agent._voice_model = resolve_voice_model()
+            from app.database.session import AsyncSessionLocal
 
-        async with AsyncSessionLocal() as db:
-            turn = await resume_voice_turn(
-                db=db,
-                user=user,
-                model=agent._voice_model,
-                thread_id=thread_id,
-                decisions=decisions,
-            )
-        await _publish_voice_event(
-            agent,
-            {
+            if not agent._pending:
+                raise VoiceNoPendingApprovalError("Nothing is waiting for approval.")
+            async with AsyncSessionLocal() as db:
+                turn = await resume_voice_turn(
+                    db=db,
+                    user=user,
+                    model=agent._voice_model,
+                    thread_id=thread_id,
+                    decisions=decisions,
+                )
+            agent._pending = turn.pending
+            speech = turn.reply or VOICE_ERROR_FALLBACK
+            event = {
                 "type": "reply_done" if turn.status == "done" else "approval_pending",
                 "thread_id": turn.thread_id,
                 "reply": turn.reply,
                 "actions": turn.pending,
-            },
-        )
-        session = getattr(agent, "session", None)
-        say = getattr(session, "say", None) if session is not None else None
-        if callable(say):
-            result = say(turn.reply or VOICE_ERROR_FALLBACK)
-            if asyncio.iscoroutine(result):
-                await result
-    except Exception as exc:  # noqa: BLE001 — speak, don't crash
-        logger.warning("Voice resume failed safely: %s", exc)
-        try:
-            session = getattr(agent, "session", None)
-            say = getattr(session, "say", None) if session is not None else None
-            if callable(say):
-                result = say(VOICE_NOTHING_PENDING)
-                if asyncio.iscoroutine(result):
-                    await result
-        except Exception:  # noqa: BLE001 — last-resort speech already attempted
-            logger.debug("Could not speak the voice fallback message.")
+            }
+        except VoiceNoPendingApprovalError:
+            agent._pending = []
+            speech = VOICE_NOTHING_PENDING
+            event = {"type": "reply_done", "thread_id": thread_id, "reply": ""}
+        except Exception as exc:  # noqa: BLE001 — speak, don't crash
+            logger.warning("Voice resume failed safely: %s", exc)
+            speech = VOICE_ERROR_FALLBACK
+            event = {"type": "approval_failed", "thread_id": thread_id}
+        await _publish_voice_event(agent, event)
+    _speak(agent, speech)
+
+
+def _speak(agent: Any, text: str) -> None:
+    """Queue speech outside an LLM turn (best effort, never raises)."""
+    try:
+        agent.session.say(text)
+    except Exception as exc:  # noqa: BLE001 — the session may already be closed
+        logger.warning("Could not speak the voice reply: %s", exc)
 
 
 def build_voice_session() -> Any:
@@ -400,12 +431,12 @@ def build_voice_session() -> Any:
     # turn to the KapraOS Master Deep Agent. Kept on Inference so no extra
     # provider key is needed.
     llm_placeholder: Any = inference.LLM(model=settings.voice_llm_model)
+    tts_options: dict[str, Any] = {}
     if settings.voice_tts_voice:
-        tts: Any = inference.TTS(
-            model=settings.voice_tts_model, voice=settings.voice_tts_voice
-        )
-    else:
-        tts = inference.TTS(model=settings.voice_tts_model)
+        tts_options["voice"] = settings.voice_tts_voice
+    if settings.voice_tts_language:
+        tts_options["language"] = settings.voice_tts_language
+    tts: Any = inference.TTS(model=settings.voice_tts_model, **tts_options)
     from livekit.agents import TurnHandlingOptions
 
     return AgentSession(
@@ -441,6 +472,7 @@ if _LIVEKIT_AVAILABLE:
         # the shopkeeper's own UI (same thread, same tenant). The sender must
         # be the linked participant; transcripts never approve.
         room = getattr(ctx, "room", None)
+        tasks: set[asyncio.Task[None]] = set()  # keeps running handlers alive
         try:
             on = getattr(room, "on", None)
             if callable(on):
@@ -462,7 +494,10 @@ if _LIVEKIT_AVAILABLE:
                             return
                         await _handle_voice_decisions(agent, payload)
 
-                    return asyncio.create_task(_route())
+                    task = asyncio.create_task(_route())
+                    tasks.add(task)
+                    task.add_done_callback(tasks.discard)
+                    return task
 
                 on("data_received")(_sink)
         except Exception as exc:  # noqa: BLE001 — voice Q&A works regardless

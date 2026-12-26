@@ -4,7 +4,7 @@ This module is the ONLY place where the LiveKit voice layer meets the
 KapraOS brain — and it creates nothing new:
 
 * The Master Deep Agent factory (``build_master_agent``) is reused as-is,
-  with the SAME system prompt, tool registry, HITL config, subagents and
+  with the SAME system prompt, tool registry, HITL config and
   skills as text chat.
 * The SAME tenant-bound read tools (``build_read_tools``) and the SAME
   seven write tools (sale / customer payment / supplier payment / expense /
@@ -279,7 +279,8 @@ def approval_speech_prompt(pending: list[dict[str, Any]]) -> str:
 
 
 _MARKDOWN_CHARS_RE = re.compile(r"[*_`#>|~]")
-_BULLET_LINE_RE = re.compile(r"(?m)^\s*[-*•\d]+\s*[.)]?\s+")
+# List markers only ("- x", "• x", "1. x"): a bare leading number is a fact.
+_BULLET_LINE_RE = re.compile(r"(?m)^\s*(?:[-*•]+|\d{1,2}[.)])\s+")
 _WHITESPACE_RE = re.compile(r"\s+")
 _RS_RE = re.compile(r"\bRs\.?", re.IGNORECASE)
 
