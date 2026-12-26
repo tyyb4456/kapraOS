@@ -21,6 +21,7 @@ from app.cache import keys as cache_keys
 from app.cache import service as cache_service
 from app.models.customer import Customer
 from app.models.payment import Payment
+from app.models.product import Product, ProductVariant
 from app.models.sale import Sale, SaleItem, SaleStatus
 from app.models.user import UserRole
 from app.schemas.returns import (
@@ -377,6 +378,17 @@ async def get_sale(
     response = SaleResponse.model_validate(sale)
     if sale.customer is not None:
         response.customer_name = sale.customer.name
+    variants = (await db.execute(
+        select(ProductVariant.id, ProductVariant.unit, Product.name)
+        .join(Product, Product.id == ProductVariant.product_id)
+        .where(
+            ProductVariant.shop_id == shop_id,
+            ProductVariant.id.in_([item.variant_id for item in response.items]),
+        )
+    )).all()
+    names = {variant_id: (unit.value, name) for variant_id, unit, name in variants}
+    for item in response.items:
+        item.unit, item.product_name = names.get(item.variant_id, (None, None))
     from app.models.returns import SaleReturn
 
     return_row = (await db.execute(

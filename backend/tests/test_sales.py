@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 import pytest
+from httpx import AsyncClient
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1358,3 +1359,23 @@ async def test_database_rejects_inconsistent_header_total(
     )
     with pytest.raises(sa.exc.IntegrityError):
         await db_session.flush()
+
+
+@pytest.mark.asyncio
+async def test_sale_detail_names_its_products_for_the_receipt(
+    api_session: AsyncSession, mocked_api_client: AsyncClient
+) -> None:
+    from test_ledger_reversals import _login
+    from test_reporting import _make_shop, _sale, _stock
+
+    fixture = await _make_shop(api_session)
+    await _login(api_session, fixture.shop.id)
+    await _stock(api_session, fixture)
+    sale = await _sale(api_session, fixture)
+
+    response = await mocked_api_client.get(f"/sales/{sale.id}")
+
+    assert response.status_code == 200, response.text
+    (item,) = response.json()["items"]
+    assert item["product_name"] == "Premium Linen"
+    assert item["unit"] == fixture.variant.unit.value

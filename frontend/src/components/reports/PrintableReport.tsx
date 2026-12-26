@@ -26,7 +26,7 @@ export function PrintableReport({ shopName, periodLabel, summary }: PrintableRep
   ];
 
   return createPortal(
-    <section className="print-report" aria-hidden="true">
+    <section className="print-sheet print-report" aria-hidden="true">
       <h1>{shopName}</h1>
       <p>
         Financial report: {periodLabel}

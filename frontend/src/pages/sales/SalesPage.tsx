@@ -28,6 +28,7 @@ import { getSales, updateSale, deleteSale } from '../../lib/api/sales.ts';
 import { getCustomers } from '../../lib/api/customers.ts';
 import { SaleReturnDialog } from '../../components/returns/SaleReturnDialog.tsx';
 import type { Sale, Customer } from '../../types/index.ts';
+import { usePrintReceipt } from '../../components/sales/usePrintReceipt.tsx';
 import { useDebounced, usePagedList } from '../../lib/usePagedList.ts';
 
 export function SalesPage() {
@@ -42,6 +43,7 @@ export function SalesPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [returning, setReturning] = useState<Sale | null>(null);
 
+  const { printReceipt, printingId, error: printError, receipt } = usePrintReceipt();
   const search = useDebounced(searchTerm.trim());
   const load = useCallback(
     (limit: number, offset: number) =>
@@ -278,9 +280,9 @@ export function SalesPage() {
         </CardContent>
       </Card>
 
-      {(error ?? listError) && (
+      {(error ?? printError ?? listError) && (
         <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-sm text-rose-700">
-          {error ?? listError}
+          {error ?? printError ?? listError}
         </div>
       )}
 
@@ -358,7 +360,13 @@ export function SalesPage() {
                   <TableCell>{getStatusBadge(sale)}</TableCell>
                   <TableCell align="right">
                     <div className="flex items-center justify-end gap-1">
-                      <Button variant="ghost" size="sm" className="h-7 text-xs px-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs px-2"
+                        disabled={printingId !== null}
+                        onClick={() => printReceipt(sale.id)}
+                      >
                         Print Bill
                       </Button>
                       <Button
@@ -459,6 +467,7 @@ export function SalesPage() {
         onClose={() => setReturning(null)}
         onSuccess={() => reload()}
       />
+      {receipt}
     </PageContainer>
   );
 }

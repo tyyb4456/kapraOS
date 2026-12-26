@@ -14,13 +14,15 @@ import {
   CardHeader,
   CardTitle,
   Badge,
+  Dialog,
 } from '../../components/ui/index.ts';
 import { formatCurrency, roundMoney, roundQuantity } from '../../lib/formatters.ts';
 import { createSale, type CreateSaleRequest } from '../../lib/api/sales.ts';
 import { getProducts } from '../../lib/api/products.ts';
 import { getCustomers } from '../../lib/api/customers.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
-import type { ProductVariant, Customer, PaymentMethod } from '../../types/index.ts';
+import { usePrintReceipt } from '../../components/sales/usePrintReceipt.tsx';
+import type { ProductVariant, Customer, PaymentMethod, Sale } from '../../types/index.ts';
 
 type SettlementOption = PaymentMethod | 'khata';
 
@@ -55,6 +57,8 @@ export function NewSalePage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [completed, setCompleted] = useState<Sale | null>(null);
+  const { printReceipt, printingId, error: printError, receipt } = usePrintReceipt();
 
   useEffect(() => {
     const loadProducts = async () => {
@@ -75,17 +79,22 @@ export function NewSalePage() {
     loadProducts();
   }, []);
 
+  // Runs again after each sale, because a khata sale changes the balances.
   useEffect(() => {
-    const loadCustomers = async () => {
-      try {
-        const data = await getCustomers();
-        setCustomers(data);
-      } catch (err) {
-        console.error('Failed to load customers:', err);
-      }
-    };
-    loadCustomers();
-  }, []);
+    getCustomers()
+      .then(setCustomers)
+      .catch((err) => console.error('Failed to load customers:', err));
+  }, [completed]);
+
+  const startNewSale = () => {
+    setCompleted(null);
+    setItems([]);
+    setCustomerId('walk_in');
+    setCustomerPhone('');
+    setPaymentMethod('cash');
+    setAmountReceived('');
+    setError(null);
+  };
 
   const lineTotal = (item: SaleItem) =>
     roundMoney(
@@ -212,8 +221,7 @@ export function NewSalePage() {
               ],
       };
 
-      await createSale(payload);
-      navigate('/sales');
+      setCompleted(await createSale(payload));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to create sale';
       setError(message);
@@ -635,6 +643,44 @@ export function NewSalePage() {
           </div>
         </div>
       </form>
+
+      <Dialog
+        open={completed !== null}
+        onClose={startNewSale}
+        title="Sale recorded"
+        description={completed?.invoice_number ? `Bill ${completed.invoice_number}` : undefined}
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => navigate('/sales')}>
+              Sales list
+            </Button>
+            <Button variant="outline" size="sm" onClick={startNewSale}>
+              New sale
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={printingId !== null}
+              onClick={() => completed && printReceipt(completed.id)}
+            >
+              Print receipt
+            </Button>
+          </>
+        }
+      >
+        <div className="flex justify-between">
+          <span>Received</span>
+          <span className="font-tabular font-semibold">{formatCurrency(paidNow)}</span>
+        </div>
+        {dueOnKhata > 0 && (
+          <div className="flex justify-between text-amber-700 dark:text-amber-300">
+            <span>Remaining on Khata</span>
+            <span className="font-tabular font-semibold">{formatCurrency(dueOnKhata)}</span>
+          </div>
+        )}
+        {printError && <p className="mt-2 text-xs text-rose-600">{printError}</p>}
+      </Dialog>
+      {receipt}
     </PageContainer>
   );
 }

@@ -1,5 +1,5 @@
 import { apiClient } from './client.ts';
-import type { Sale, PaymentMethod } from '../../types/index.ts';
+import type { Sale, SaleDetail, PaymentMethod } from '../../types/index.ts';
 
 export async function getSales(params?: {
   customer_id?: string;
@@ -34,8 +34,8 @@ export async function createSale(data: CreateSaleRequest): Promise<Sale> {
   return apiClient.post<Sale>('/sales', data);
 }
 
-export async function getSale(saleId: string): Promise<Sale> {
-  return apiClient.get<Sale>(`/sales/${saleId}`);
+export async function getSale(saleId: string): Promise<SaleDetail> {
+  return apiClient.get<SaleDetail>(`/sales/${saleId}`);
 }
 
 export interface UpdateSaleRequest {

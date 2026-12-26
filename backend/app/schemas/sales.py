@@ -26,6 +26,9 @@ class SaleItemResponse(BaseModel):
     cost_price: Decimal
     discount: Decimal
     total: Decimal
+    # Filled by GET /sales/{id} only, for the printed receipt.
+    product_name: str | None = None
+    unit: str | None = None
 
 
 class SaleResponse(BaseModel):
