@@ -15,6 +15,7 @@ import {
 import { SaleApprovalCard } from '../../components/ai/SaleApprovalCard.tsx';
 import { VoicePanel } from '../../components/ai/VoicePanel.tsx';
 import {
+  getAiChat,
   resumeAiChat,
   sendAiChat,
   type AiChatResponse,
@@ -67,6 +68,8 @@ export function AiChatPage() {
   });
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  // True while the saved conversation is being reloaded after a refresh.
+  const [restoring, setRestoring] = useState(() => threadId !== null);
   const [pending, setPending] = useState<AiPendingAction[] | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectBox, setShowRejectBox] = useState(false);
@@ -81,6 +84,30 @@ export function AiChatPage() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, pending, sending]);
+
+  // Reload the saved conversation once, including an approval that was
+  // still waiting when the page was closed.
+  useEffect(() => {
+    if (!threadId) return;
+    let cancelled = false;
+    getAiChat(threadId)
+      .then((data) => {
+        if (cancelled) return;
+        setMessages(data.messages.map((m) => ({ id: nextId(), role: m.role, text: m.text })));
+        setPending(data.interrupts.length > 0 ? data.interrupts : null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) handleError(err);
+      })
+      .finally(() => {
+        if (!cancelled) setRestoring(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Only the thread id restored at mount matters; later ids come from replies.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const applyResponse = (data: AiChatResponse) => {
     try {
@@ -121,7 +148,7 @@ export function AiChatPage() {
 
   const handleSend = async () => {
     const text = input.trim();
-    if (!text || sending || pending) return;
+    if (!text || sending || restoring || pending) return;
     setError(null);
     setNotConfigured(false);
     setMessages((prev) => [...prev, { id: nextId(), role: 'user', text }]);
@@ -213,7 +240,7 @@ export function AiChatPage() {
         description="Ask about your shop in plain words. Side-effecting actions pause here for your approval."
         breadcrumbs={[{ label: 'AI Assistant' }]}
         actions={
-          <Button variant="outline" size="sm" leftIcon={<Plus className="w-4 h-4" />} onClick={handleNewChat}>
+          <Button variant="outline" size="sm" leftIcon={<Plus className="w-4 h-4" />} onClick={handleNewChat} disabled={restoring}>
             New chat
           </Button>
         }
@@ -237,7 +264,13 @@ export function AiChatPage() {
 
       <Card>
         <CardContent className="space-y-4 pt-5">
-          {messages.length === 0 && !pending && (            <div className="flex flex-col items-center gap-2 py-10 text-center">
+          {restoring && (
+            <p className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              Loading your conversation…
+            </p>
+          )}
+          {!restoring && messages.length === 0 && !pending && (
+            <div className="flex flex-col items-center gap-2 py-10 text-center">
               <div className="w-11 h-11 rounded-full bg-zinc-900 dark:bg-zinc-100 flex items-center justify-center text-white dark:text-zinc-900">
                 <Bot className="w-5 h-5" />
               </div>
@@ -360,7 +393,7 @@ export function AiChatPage() {
                 onChange={(e) => setInput(e.target.value)}
                 rows={2}
                 placeholder={pending ? 'Approve or reject the pending action first…' : 'Ask anything… (Enter to send)'}
-                disabled={sending || !!pending}
+                disabled={sending || restoring || !!pending}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
@@ -375,7 +408,7 @@ export function AiChatPage() {
               leftIcon={<Send className="w-4 h-4" />}
               onClick={handleSend}
               isLoading={sending}
-              disabled={!input.trim() || !!pending}
+              disabled={!input.trim() || restoring || !!pending}
             >
               Send
             </Button>

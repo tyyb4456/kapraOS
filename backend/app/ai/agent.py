@@ -30,7 +30,7 @@ from app.ai.tools.business_reads import READ_TOOL_NAMES
 from app.ai.tools.expenses_write import RECORD_EXPENSE_TOOL_NAME
 from app.ai.tools.payments_write import RECORD_PAYMENT_TOOL_NAME
 from app.ai.tools.purchases_write import CREATE_PURCHASE_TOOL_NAME
-from app.ai.tools.registry import demo_side_effect, get_master_tools
+from app.ai.tools.registry import get_master_tools
 from app.ai.tools.returns_write import (
     CREATE_CUSTOMER_RETURN_TOOL_NAME,
     CREATE_SUPPLIER_RETURN_TOOL_NAME,
@@ -438,10 +438,9 @@ def create_backend() -> Any:
 
 
 def create_checkpointer() -> Any:
-    """Create the LangGraph checkpointer required for HITL.
+    """Create an in-memory checkpointer (tests and offline construction).
 
-    ``MemorySaver`` (in-memory) is correct for Step 1 / local dev; LangSmith
-    deployments configure a persistent checkpointer automatically.
+    The live app uses the PostgreSQL one from ``app.ai.checkpointing``.
     """
     from langgraph.checkpoint.memory import MemorySaver
 
@@ -496,9 +495,9 @@ def build_master_agent(
             ``include_hitl_demo=False``).
         backend: Filesystem backend for skill loading. ``"auto"`` creates
             one via :func:`create_backend` rooted at ``app/ai``.
-        include_hitl_demo: Attach the harmless ``demo_side_effect`` tool
-            with ``interrupt_on`` approval. Always True in Step 1 unless
-            the caller explicitly opts out.
+        include_hitl_demo: Attach the Step 1 demo tools (with approval on
+            ``demo_side_effect``). For tests only: the live chat and voice
+            entry points pass False so shopkeepers never see them.
         extra_tools: Step 2 tenant-bound business read tools
             (``build_read_tools(session, tenant)``). Appended after the
             demo tools; read tools never require HITL approval.
@@ -524,9 +523,7 @@ def build_master_agent(
     from deepagents import create_deep_agent
 
     resolved_model = resolve_model(model)
-    tools = get_master_tools()
-    if not include_hitl_demo:
-        tools = [t for t in tools if t.name != demo_side_effect.name]
+    tools = get_master_tools() if include_hitl_demo else []
     if extra_tools:
         tools = [*tools, *extra_tools]
     if write_tools:

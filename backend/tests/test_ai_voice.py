@@ -29,6 +29,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import BaseTool
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.agent import READ_MASTER_TOOL_NAMES, WRITE_MASTER_TOOL_NAMES
@@ -51,7 +52,7 @@ from app.ai.voice_config import (
 )
 from app.api.ai import get_chat_model
 from app.main import app
-from app.models import Shop, User, UserRole
+from app.models import Expense, Shop, User, UserRole
 
 
 class _PlainFakeModel(BaseChatModel):
@@ -100,8 +101,12 @@ class _ToolCallingFakeModel(BaseChatModel):
                 content="",
                 tool_calls=[
                     {
-                        "name": "demo_side_effect",
-                        "args": {"note": "voice-probe"},
+                        "name": "record_expense",
+                        "args": {
+                            "idempotency_key": "voice-probe-0001",
+                            "amount": "3000",
+                            "expense_category": "utilities",
+                        },
                         "id": "call_1",
                         "type": "tool_call",
                     }
@@ -345,13 +350,11 @@ class TestVoiceAdapterBrain:
     async def test_hitl_pause_is_preserved_not_bypassed(
         self, api_session: AsyncSession
     ) -> None:
-        from app.ai.tools.registry import (
-            demo_side_effect_log,
-            reset_demo_side_effect_log,
-        )
+        async def expense_count() -> int:
+            stmt = select(func.count(Expense.id))
+            return (await api_session.execute(stmt)).scalar_one()
 
         user = await _make_mock_user(api_session)
-        reset_demo_side_effect_log()
         turn = await run_voice_turn(
             db=api_session,
             user=user,
@@ -359,8 +362,8 @@ class TestVoiceAdapterBrain:
             transcript="run the demo",
         )
         assert turn.status == "paused"
-        assert turn.pending[0]["name"] == "demo_side_effect"
-        assert demo_side_effect_log() == []
+        assert turn.pending[0]["name"] == "record_expense"
+        assert await expense_count() == 0
         assert "approval" in turn.reply
 
         resumed = await resume_voice_turn(
@@ -371,8 +374,7 @@ class TestVoiceAdapterBrain:
             decisions=[{"type": "approve"}],
         )
         assert resumed.status == "done"
-        assert demo_side_effect_log() == ["voice-probe"]
-        reset_demo_side_effect_log()
+        assert await expense_count() == 1
 
     @pytest.mark.asyncio
     async def test_voice_resume_validates_decisions_like_chat(

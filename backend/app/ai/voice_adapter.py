@@ -19,11 +19,10 @@ KapraOS brain — and it creates nothing new:
   ``_settle_transaction`` — the same boundary as ``/ai/chat``.
 
 Transport note: the FastAPI backend and the LiveKit worker are separate
-processes with separate process-local checkpointers. A voice thread lives
-in the worker process that created it, so voice-thread approvals travel
-over the LiveKit data channel back to that worker (see
-``app.ai.voice_agent``), NOT through ``/ai/chat/resume``. Text-chat
-semantics are unchanged.
+processes that share one PostgreSQL checkpointer. Voice approvals still
+travel over the LiveKit data channel back to the worker (see
+``app.ai.voice_agent``), NOT through ``/ai/chat/resume``, because the worker
+has to speak the outcome. Text-chat semantics are unchanged.
 
 Presentation note: ``to_speech_text`` only strips UI markdown/table syntax
 so TTS speaks naturally (e.g. ``Rs.`` → ``rupees``). It never changes
@@ -156,6 +155,7 @@ async def run_voice_turn(
     agent = build_master_agent(
         model=model,
         checkpointer=get_shared_checkpointer(),
+        include_hitl_demo=False,
         extra_tools=read_tools,
         write_tools=write_tools,
     )
@@ -196,6 +196,7 @@ async def resume_voice_turn(
     agent = build_master_agent(
         model=model,
         checkpointer=get_shared_checkpointer(),
+        include_hitl_demo=False,
         extra_tools=read_tools,
         write_tools=write_tools,
     )

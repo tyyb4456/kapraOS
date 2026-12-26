@@ -26,10 +26,9 @@ Architecture (voice is transport, NOT a second brain)::
   transcripts and metadata are untrusted transport hints.
 * HITL is preserved: a paused turn is spoken as an approval request AND
   published on the data channel; the shopkeeper's explicit Approve/Reject
-  decision comes back over the data channel and resumes the worker-owned
-  thread. Voice transcripts never auto-approve. Text-chat semantics are
-  unchanged (voice threads live in this worker process — see
-  ``app.ai.voice_adapter`` for why).
+  decision comes back over the data channel and resumes the thread in
+  this worker (see ``app.ai.voice_adapter`` for why). Voice transcripts
+  never auto-approve. Text-chat semantics are unchanged.
 """
 
 import asyncio

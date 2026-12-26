@@ -4,11 +4,14 @@ Multi-tenant Fabric & Fashion Retail Management SaaS - KapraOS backend.
 
 Built step by step per the phased plan in the architecture docs
 (Foundation → Catalog → Inventory → Purchases → POS → Customer Khata →
-Supplier Payables → Accounting → Intelligence). Steps 1-10 are implemented:
-project foundation, catalog, inventory, suppliers & purchases, sales/POS,
-customer receivables (Khata), supplier payables (Khata), the general
-ledger (double-entry accounting), read-only reporting & financial
-statements, and the expense domain plus COGS ledger postings.
+Supplier Payables → Accounting → Intelligence). Implemented: catalog,
+inventory and opening stock, suppliers & purchases, sales/POS, returns,
+customer and supplier Khata, the general ledger (double-entry accounting),
+reporting & financial statements, expenses with COGS postings, employee
+invitations and roles, platform administration, and the AI assistant (text
+and voice).
+
+The step sections below describe each stage as it was built.
 
 ## Step 8 - General Ledger / Double-Entry Accounting
 
@@ -153,9 +156,10 @@ Expense (bank)
     → Dr Marketing Expense,  Cr Bank
 ```
 
-Posted expenses are **immutable**: there is no update or delete route,
-because a posted expense already has ledger entries and V1 has no
-reversal/void workflow (`step_10_desc.md` sections 16 and 37).
+Owners can edit or delete an expense (`PATCH` / `DELETE /expenses/{id}`).
+Sales, purchases and payments work the same way: the document's ledger lines
+are deleted and, for an edit, posted again in the same transaction. No
+reversal entry is kept, so the ledger does not record that a change happened.
 
 ### P&L is now fully ledger-derived
 
@@ -272,9 +276,10 @@ ledger.
 ### Balance sheet
 
 Assets / liabilities / equity come straight from ledger account balances (no
-`Cash = sales - expenses` shortcuts). Revenue and expense accounts are not yet
-closed into equity, so the report exposes `difference` explicitly rather than
-inventing balancing entries. COGS reduces `Inventory` and `Expenses` instead,
+`Cash = sales - expenses` shortcuts). V1 posts no closing entries, so profit or
+loss to date is reported as `accumulated_earnings` and included in
+`total_equity`. `difference` should always be zero; anything else means the
+ledger is out of balance. COGS reduces `Inventory` and `Expenses` instead,
 which the balance sheet reflects naturally through the account balances.
 
 ### Dashboard metrics
@@ -285,8 +290,8 @@ and today's net profit, receivables outstanding, payables outstanding,
 inventory quantity and estimated value. Receivables and payables reuse the
 Step 6/7 services, so the dashboard always agrees with the Khatas.
 
-**Not available in V1:** low stock (no reorder/minimum-stock field exists).
-"Today" is the current UTC day - no shop timezone is configured yet.
+Low stock counts variants at or below their reorder level, using the same rule
+as `GET /inventory?low_stock=true`. "Today" is the current UTC day - no shop timezone is configured yet.
 
 ### Reporting endpoints (read-only)
 
@@ -339,9 +344,22 @@ Python). Metrics the schema cannot support (active/inactive users,
 subscriptions/billing) are reported explicitly as unavailable instead of
 fabricated zeroes.
 
+## AI conversations
+
+Chat and voice threads, including approvals that are still waiting, are stored
+in PostgreSQL, so they survive a restart and work across several server
+processes. LangGraph creates its own `checkpoint*` tables on first use; Alembic
+does not manage them. Set `AI_CHECKPOINTER=memory` only for tests.
+
+```text
+POST /ai/chat                send a message
+GET  /ai/chat/{thread_id}    reload a conversation and its pending approval
+POST /ai/chat/resume         approve, edit or reject a pending action
+```
+
 ## Stack
 
-- Python 3.11+
+- Python 3.12+
 - FastAPI
 - SQLAlchemy 2.x (async, typed `Mapped[]` / `mapped_column()`)
 - asyncpg

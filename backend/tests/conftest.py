@@ -35,6 +35,9 @@ os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 # a purely additive optimization). `tests/test_cache.py` re-enables it
 # explicitly for its own focused tests via monkeypatching.
 os.environ.setdefault("CACHE_ENABLED", "false")
+# AI threads stay in memory for the general suite; test_ai_chat.py covers the
+# real PostgreSQL checkpointer explicitly.
+os.environ["AI_CHECKPOINTER"] = "memory"
 
 from alembic.config import Config
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine

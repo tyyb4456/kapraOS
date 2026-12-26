@@ -19,9 +19,8 @@ Step 10 posts COGS (from the historical `SaleItem.cost_price`) and expenses, so
 `ledger_entries`. The historical `SaleItem.cost_price` is now only the *source*
 used to create the COGS posting, never the reporting source.
 
-One V1 limitation is surfaced rather than hidden: inventory has no
-reorder/minimum-stock field, so low stock is unavailable and is reported via an
-explicit flag instead of a fabricated number.
+Low stock uses the same rule as `GET /inventory?low_stock=true`, so the
+dashboard count always matches that list.
 
 Money is `Decimal` throughout, quantized to NUMERIC(14,2). "Today" is the
 current UTC calendar day - the project has no configured shop timezone
@@ -33,7 +32,7 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -137,6 +136,7 @@ class BalanceSheet:
     rows: tuple[BalanceSheetRow, ...]
     total_assets: Decimal
     total_liabilities: Decimal
+    accumulated_earnings: Decimal
     total_equity: Decimal
     total_liabilities_and_equity: Decimal
     difference: Decimal
@@ -503,10 +503,11 @@ async def get_balance_sheet(
 ) -> BalanceSheet:
     """Assets, liabilities and equity from ledger account balances.
 
-    Only ASSET / LIABILITY / EQUITY accounts participate. Revenue and expense
-    accounts are not yet closed into equity (there are no closing entries in
-    V1), so `difference` is surfaced rather than hidden: reporting does not
-    invent balancing entries.
+    Only ASSET / LIABILITY / EQUITY accounts appear as rows. V1 posts no
+    closing entries, so all profit or loss up to `end_date` (REVENUE minus
+    EXPENSE balances) is reported as `accumulated_earnings` and included in
+    `total_equity`. `difference` is therefore a real check: anything other
+    than zero means the ledger itself is out of balance.
     """
 
     accounts = await _load_accounts(session, shop_id)
@@ -516,16 +517,14 @@ async def get_balance_sheet(
     total_assets = _ZERO
     total_liabilities = _ZERO
     total_equity = _ZERO
+    accumulated_earnings = _ZERO
 
     for account in accounts:
-        if account.account_type not in (
-            AccountType.ASSET,
-            AccountType.LIABILITY,
-            AccountType.EQUITY,
-        ):
+        debit, credit = closing.get(account.id, (_ZERO, _ZERO))
+        if account.account_type in (AccountType.REVENUE, AccountType.EXPENSE):
+            accumulated_earnings += _money(credit) - _money(debit)
             continue
 
-        debit, credit = closing.get(account.id, (_ZERO, _ZERO))
         balance = _money(
             _normal_balance(account.account_type, debit, credit)
         )
@@ -549,7 +548,8 @@ async def get_balance_sheet(
 
     total_assets = _money(total_assets)
     total_liabilities = _money(total_liabilities)
-    total_equity = _money(total_equity)
+    accumulated_earnings = _money(accumulated_earnings)
+    total_equity = _money(total_equity + accumulated_earnings)
     total_liabilities_and_equity = _money(total_liabilities + total_equity)
 
     return BalanceSheet(
@@ -557,6 +557,7 @@ async def get_balance_sheet(
         rows=tuple(rows),
         total_assets=total_assets,
         total_liabilities=total_liabilities,
+        accumulated_earnings=accumulated_earnings,
         total_equity=total_equity,
         total_liabilities_and_equity=total_liabilities_and_equity,
         difference=_money(total_assets - total_liabilities_and_equity),
@@ -570,8 +571,7 @@ async def get_dashboard_summary(
 
     Read-only and derived: sales/purchases/payments come straight from the
     operational tables, receivables/payables reuse the Step 6/7 services, and
-    inventory value is `quantity x weighted_average_cost`. Low stock is not
-    reported because the schema has no reorder/minimum-stock field.
+    inventory value is `quantity x weighted_average_cost`.
     """
 
     now = datetime.now(timezone.utc)
@@ -643,6 +643,24 @@ async def get_dashboard_summary(
             .where(ProductVariant.shop_id == shop_id)
         )
     ).one()
+
+    # Same rule as GET /inventory?low_stock=true: at or below the reorder
+    # level, or (when none is set) nothing sellable beyond a single unit.
+    # Variants that never had stock count as zero.
+    quantity = func.coalesce(Inventory.quantity, 0)
+    reorder_level = func.coalesce(Inventory.reorder_level, 0)
+    threshold = case(
+        (reorder_level > 0, reorder_level),
+        else_=func.coalesce(Inventory.reserved_quantity, 0) + 1,
+    )
+    low_stock_count = (
+        await session.execute(
+            select(func.count(ProductVariant.id))
+            .select_from(ProductVariant)
+            .outerjoin(Inventory, Inventory.variant_id == ProductVariant.id)
+            .where(ProductVariant.shop_id == shop_id, quantity <= threshold)
+        )
+    ).scalar_one()
 
     receivables = await receivables_service.get_total_outstanding(
         session, shop_id=shop_id
@@ -727,15 +745,13 @@ async def get_dashboard_summary(
         payables_outstanding=payables,
         inventory_quantity=Decimal(inventory_row[0]),
         inventory_estimated_value=_money(inventory_row[1]),
-        low_stock_variant_count=None,
-        low_stock_available=False,
+        low_stock_variant_count=int(low_stock_count),
+        low_stock_available=True,
         notes=(
             "Today is the current UTC calendar day; no shop timezone is "
             "configured yet.",
             "Payments received counts all non-supplier payments, including "
             "POS sale payments.",
-            "Low-stock reporting is unavailable: inventory has no "
-            "reorder/minimum-stock field.",
         ),
     )
 

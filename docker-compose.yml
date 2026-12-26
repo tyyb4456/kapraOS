@@ -1,5 +1,5 @@
 # KapraOS – Docker Compose
-# Starts PostgreSQL and the FastAPI backend.
+# Starts PostgreSQL and Redis.
 # Usage:
 #   docker compose up -d          # start everything
 #   docker compose up -d db       # start only the database
@@ -30,7 +30,7 @@ services:
   # otherwise falls back to a process-local in-memory cache, so this
   # service is not required for the app to boot.
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     container_name: kapraos-redis
     restart: unless-stopped
     # No password in local compose; production should use a managed Redis

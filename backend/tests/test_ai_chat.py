@@ -15,12 +15,12 @@ from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.tools.registry import demo_side_effect_log, reset_demo_side_effect_log
 from app.api.ai import get_chat_model
 from app.main import app
-from app.models import Shop, User, UserRole
+from app.models import Expense, Shop, User, UserRole
 
 
 class _PlainFakeModel(BaseChatModel):
@@ -63,14 +63,22 @@ class _ToolCallingFakeModel(BaseChatModel):
                 content="",
                 tool_calls=[
                     {
-                        "name": "demo_side_effect",
-                        "args": {"note": "chat-probe"},
+                        "name": "record_expense",
+                        "args": {
+                            "idempotency_key": "chat-probe-0001",
+                            "amount": "3000",
+                            "expense_category": "utilities",
+                        },
                         "id": "call_1",
                         "type": "tool_call",
                     }
                 ],
             )
         return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+async def _expense_count(session: AsyncSession) -> int:
+    return (await session.execute(select(func.count(Expense.id)))).scalar_one()
 
 
 @pytest.fixture
@@ -185,7 +193,6 @@ class TestChatHitl:
         use_tool_fake: Any,
     ) -> None:
         await _make_mock_user(api_session)
-        reset_demo_side_effect_log()
         thread_id = uuid.uuid4().hex
 
         paused = await mocked_api_client.post(
@@ -194,8 +201,8 @@ class TestChatHitl:
         assert paused.status_code == 200
         body = paused.json()
         assert body["status"] == "paused"
-        assert body["interrupts"][0]["name"] == "demo_side_effect"
-        assert demo_side_effect_log() == []
+        assert body["interrupts"][0]["name"] == "record_expense"
+        assert await _expense_count(api_session) == 0
 
         resumed = await mocked_api_client.post(
             "/ai/chat/resume",
@@ -203,8 +210,7 @@ class TestChatHitl:
         )
         assert resumed.status_code == 200
         assert resumed.json()["status"] == "done"
-        assert demo_side_effect_log() == ["chat-probe"]
-        reset_demo_side_effect_log()
+        assert await _expense_count(api_session) == 1
 
     @pytest.mark.asyncio
     async def test_pause_then_reject_skips(
@@ -214,7 +220,6 @@ class TestChatHitl:
         use_tool_fake: Any,
     ) -> None:
         await _make_mock_user(api_session)
-        reset_demo_side_effect_log()
         thread_id = uuid.uuid4().hex
 
         paused = await mocked_api_client.post(
@@ -231,7 +236,7 @@ class TestChatHitl:
         )
         assert resumed.status_code == 200
         assert resumed.json()["status"] == "done"
-        assert demo_side_effect_log() == []
+        assert await _expense_count(api_session) == 0
 
     @pytest.mark.asyncio
     async def test_reject_without_message_is_rejected(
@@ -292,7 +297,6 @@ class TestChatHitl:
         use_tool_fake: Any,
     ) -> None:
         await _make_mock_user(api_session)
-        reset_demo_side_effect_log()
         thread_id = uuid.uuid4().hex
 
         paused = await mocked_api_client.post(
@@ -328,7 +332,7 @@ class TestChatHitl:
                 json={"thread_id": thread_id, "decisions": [{"type": "approve"}]},
             )
         assert intruder.status_code == 200
-        assert demo_side_effect_log() == []
+        assert await _expense_count(api_session) == 0
 
         # Our own approval still works exactly once.
         resumed = await mocked_api_client.post(
@@ -336,5 +340,153 @@ class TestChatHitl:
             json={"thread_id": thread_id, "decisions": [{"type": "approve"}]},
         )
         assert resumed.json()["status"] == "done"
-        assert demo_side_effect_log() == ["chat-probe"]
-        reset_demo_side_effect_log()
+        assert await _expense_count(api_session) == 1
+
+
+class TestChatHistory:
+    @pytest.mark.asyncio
+    async def test_history_requires_auth(self, client: AsyncClient) -> None:
+        assert (await client.get("/ai/chat/x")).status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_unknown_thread_is_empty(
+        self,
+        mocked_api_client: AsyncClient,
+        api_session: AsyncSession,
+        use_plain_fake: Any,
+    ) -> None:
+        await _make_mock_user(api_session)
+        response = await mocked_api_client.get(f"/ai/chat/{uuid.uuid4().hex}")
+        assert response.status_code == 200
+        assert response.json()["messages"] == []
+        assert response.json()["status"] == "done"
+
+    @pytest.mark.asyncio
+    async def test_history_hides_tenant_marker(
+        self,
+        mocked_api_client: AsyncClient,
+        api_session: AsyncSession,
+        use_plain_fake: Any,
+    ) -> None:
+        await _make_mock_user(api_session)
+        thread_id = uuid.uuid4().hex
+        await mocked_api_client.post(
+            "/ai/chat", json={"message": "hello", "thread_id": thread_id}
+        )
+        response = await mocked_api_client.get(f"/ai/chat/{thread_id}")
+        assert response.json()["messages"] == [
+            {"role": "user", "text": "hello"},
+            {"role": "assistant", "text": "hi"},
+        ]
+
+    @pytest.mark.asyncio
+    async def test_other_shop_cannot_read_our_thread(
+        self,
+        mocked_api_client: AsyncClient,
+        api_session: AsyncSession,
+        use_plain_fake: Any,
+    ) -> None:
+        await _make_mock_user(api_session)
+        thread_id = uuid.uuid4().hex
+        await mocked_api_client.post(
+            "/ai/chat", json={"message": "secret", "thread_id": thread_id}
+        )
+        other_shop = Shop(name="Other Shop")
+        api_session.add(other_shop)
+        await api_session.flush()
+        api_session.add(
+            User(
+                clerk_user_id="other_clerk_id",
+                shop_id=other_shop.id,
+                name="Other User",
+                email="other@example.com",
+                role=UserRole.OWNER,
+            )
+        )
+        await api_session.flush()
+        with patch(
+            "app.auth.auth._verify_token",
+            new_callable=AsyncMock,
+            return_value={"sub": "other_clerk_id"},
+        ):
+            response = await mocked_api_client.get(f"/ai/chat/{thread_id}")
+        assert response.status_code == 200
+        assert response.json()["messages"] == []
+
+
+class TestDurableThreads:
+    """The real PostgreSQL checkpointer (the rest of the suite uses memory)."""
+
+    @pytest.mark.asyncio
+    async def test_pending_approval_survives_restart(
+        self,
+        mocked_api_client: AsyncClient,
+        api_session: AsyncSession,
+        use_tool_fake: Any,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import app.api.ai as ai_api
+        from app.ai.checkpointing import ThreadedPostgresSaver
+        from app.config import get_settings
+
+        await _make_mock_user(api_session)
+        thread_id = uuid.uuid4().hex
+        url = get_settings().database_url
+        first = ThreadedPostgresSaver(url)
+        second = ThreadedPostgresSaver(url)
+        try:
+            monkeypatch.setattr(ai_api, "_shared_checkpointer", first)
+            paused = await mocked_api_client.post(
+                "/ai/chat", json={"message": "bijli ka bill", "thread_id": thread_id}
+            )
+            assert paused.json()["status"] == "paused"
+
+            # A new saver with its own connections stands in for a restart.
+            first.close()
+            monkeypatch.setattr(ai_api, "_shared_checkpointer", second)
+
+            restored = (await mocked_api_client.get(f"/ai/chat/{thread_id}")).json()
+            assert restored["status"] == "paused"
+            assert restored["messages"] == [{"role": "user", "text": "bijli ka bill"}]
+            assert restored["interrupts"][0]["name"] == "record_expense"
+            assert await _expense_count(api_session) == 0
+
+            resumed = await mocked_api_client.post(
+                "/ai/chat/resume",
+                json={"thread_id": thread_id, "decisions": [{"type": "approve"}]},
+            )
+            assert resumed.json()["status"] == "done"
+            assert await _expense_count(api_session) == 1
+        finally:
+            first.close()
+            second.close()
+
+    def test_url_conversion(self) -> None:
+        from app.ai.checkpointing import psycopg_conninfo
+
+        assert (
+            psycopg_conninfo("postgresql+asyncpg://u:p%40ss@db:5432/k?ssl=require")
+            == "postgresql://u:p%40ss@db:5432/k?sslmode=require"
+        )
+
+
+class TestLiveToolSet:
+    @pytest.mark.asyncio
+    async def test_demo_tools_are_not_offered_to_shopkeepers(
+        self, mocked_api_client: AsyncClient, api_session: AsyncSession
+    ) -> None:
+        offered: set[str] = set()
+
+        class _RecordingModel(_PlainFakeModel):
+            def bind_tools(self, tools: Any, **kwargs: Any) -> "_RecordingModel":
+                offered.update(getattr(t, "name", "") for t in tools)
+                return self
+
+        await _make_mock_user(api_session)
+        app.dependency_overrides[get_chat_model] = lambda: _RecordingModel()
+        try:
+            await mocked_api_client.post("/ai/chat", json={"message": "hi"})
+        finally:
+            app.dependency_overrides.pop(get_chat_model, None)
+        assert "create_sale" in offered
+        assert not {n for n in offered if "demo" in n}

@@ -13,7 +13,7 @@ tenant-bound purchase write tool (``create_purchase``), and Step 9 the
 two tenant-bound return write tools (``create_customer_return``,
 ``create_supplier_return``); each pauses with an interrupt, and the
 frontend approves/rejects and resumes.
-Conversation state lives in a process-local checkpointer keyed by a
+Conversation state lives in a PostgreSQL checkpointer keyed by a
 thread id that is always namespaced with the authenticated shop + user,
 so one tenant can never resume another's thread.
 
@@ -44,17 +44,21 @@ Every route requires authentication; tenant context always comes from
 the verified Clerk token via ``CurrentUserDep``.
 """
 
+import re
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Path, status
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.errors import InvalidUpdateError
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from app.ai.agent import build_master_agent, create_checkpointer, resolve_model
+from app.ai.checkpointing import ThreadedPostgresSaver
+from app.ai.config import get_ai_settings
 from app.ai.llm import MissingXKiroKeyError
-from app.ai.state import tenant_context_from_user
+from app.ai.state import TenantContext, tenant_context_from_user
 from app.ai.tools.business_reads import build_read_tools
 from app.ai.tools.expenses_write import build_expense_write_tools
 from app.ai.tools.payments_write import build_payment_write_tools
@@ -64,6 +68,7 @@ from app.ai.tools.sales_write import build_sale_write_tools
 from app.ai.tools.supplier_payments_write import build_supplier_payment_write_tools
 from app.api.dependencies import CurrentUserDep, DbSession, Owner, ShopId
 from app.cache import service as cache_service
+from app.config import get_settings
 from app.models.user import User
 
 router = APIRouter(prefix="/ai", tags=["ai"])
@@ -91,15 +96,44 @@ _shared_checkpointer: Any = None
 
 
 def get_shared_checkpointer() -> Any:
-    """Process-local checkpointer holding chat threads.
+    """Checkpointer holding every chat and voice thread.
 
-    Restarting the server drops conversations; a persistent (Postgres)
-    checkpointer is a later step.
+    PostgreSQL-backed, so conversations and pending approvals survive a
+    restart and are visible to every server process.
     """
     global _shared_checkpointer
     if _shared_checkpointer is None:
-        _shared_checkpointer = create_checkpointer()
+        if get_ai_settings().ai_checkpointer == "memory":
+            _shared_checkpointer = create_checkpointer()
+        else:
+            _shared_checkpointer = ThreadedPostgresSaver(get_settings().database_url)
     return _shared_checkpointer
+
+
+def close_shared_checkpointer() -> None:
+    """Release the checkpointer's database connections on shutdown."""
+    global _shared_checkpointer
+    if isinstance(_shared_checkpointer, ThreadedPostgresSaver):
+        _shared_checkpointer.close()
+    _shared_checkpointer = None
+
+
+def _build_chat_agent(db: DbSession, tenant: TenantContext, model: Any) -> Any:
+    """Master agent over this request's session, tenant and shared threads."""
+    return build_master_agent(
+        model=model,
+        checkpointer=get_shared_checkpointer(),
+        include_hitl_demo=False,
+        extra_tools=build_read_tools(db, tenant),
+        write_tools=[
+            *build_sale_write_tools(db, tenant),
+            *build_payment_write_tools(db, tenant),
+            *build_supplier_payment_write_tools(db, tenant),
+            *build_expense_write_tools(db, tenant),
+            *build_purchase_write_tools(db, tenant),
+            *build_return_write_tools(db, tenant),
+        ],
+    )
 
 
 async def get_chat_model() -> Any:
@@ -128,22 +162,45 @@ def _namespaced_thread(user: User, thread_id: str | None) -> tuple[str, str]:
     return client_id, namespaced
 
 
+def _message_text(message: Any) -> str:
+    """Plain text of a message whose content is a string or content blocks."""
+    content = getattr(message, "content", "")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            block.get("text", "") for block in content if isinstance(block, dict)
+        )
+    return ""
+
+
 def _extract_reply(result: Any) -> str:
     """Last assistant message text from a ``version="v2"`` invoke result."""
     value = getattr(result, "value", result)
     if isinstance(value, dict):
         messages = value.get("messages") or []
         if messages:
-            content = getattr(messages[-1], "content", "")
-            if isinstance(content, str):
-                return content
-            if isinstance(content, list):
-                return "".join(
-                    block.get("text", "")
-                    for block in content
-                    if isinstance(block, dict)
-                )
+            return _message_text(messages[-1])
     return ""
+
+
+# The tenant marker `ai_chat` / voice prepend for the model; never shown.
+_TENANT_PREFIX = re.compile(r"^\[tenant shop_id=\S+ user_id=\S+\] ")
+
+
+def _history_messages(messages: list[Any]) -> list[dict[str, str]]:
+    """What the shopkeeper saw: their messages and the assistant's replies."""
+    history: list[dict[str, str]] = []
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            role, text = "user", _TENANT_PREFIX.sub("", _message_text(message))
+        elif isinstance(message, AIMessage):
+            role, text = "assistant", _message_text(message)
+        else:
+            continue
+        if text.strip():
+            history.append({"role": role, "text": text})
+    return history
 
 
 def _serialize_interrupts(interrupts: Any) -> list[dict[str, Any]]:
@@ -236,21 +293,7 @@ async def ai_chat(
     """Send a message to the shop assistant; returns reply or approval pause."""
     tenant = tenant_context_from_user(current_user)
     client_thread_id, namespaced = _namespaced_thread(current_user, body.thread_id)
-    read_tools = build_read_tools(db, tenant)
-    write_tools = [
-        *build_sale_write_tools(db, tenant),
-        *build_payment_write_tools(db, tenant),
-        *build_supplier_payment_write_tools(db, tenant),
-        *build_expense_write_tools(db, tenant),
-        *build_purchase_write_tools(db, tenant),
-        *build_return_write_tools(db, tenant),
-    ]
-    agent = build_master_agent(
-        model=model,
-        checkpointer=get_shared_checkpointer(),
-        extra_tools=read_tools,
-        write_tools=write_tools,
-    )
+    agent = _build_chat_agent(db, tenant, model)
     first_message = (
         f"[tenant shop_id={tenant.shop_id} user_id={tenant.user_id}] {body.message}"
     )
@@ -270,6 +313,33 @@ async def ai_chat(
     return response
 
 
+@router.get("/chat/{thread_id}")
+async def ai_chat_history(
+    thread_id: Annotated[str, Path(min_length=1, max_length=64)],
+    owner: Owner,
+    current_user: CurrentUserDep,
+    shop_id: ShopId,
+    model: ChatModelDep,
+    db: DbSession,
+) -> dict[str, Any]:
+    """Reload a conversation and any approval still waiting on it.
+
+    The thread is namespaced with the caller's shop + user, so an unknown or
+    foreign id simply returns an empty conversation.
+    """
+    tenant = tenant_context_from_user(current_user)
+    client_thread_id, namespaced = _namespaced_thread(current_user, thread_id)
+    agent = _build_chat_agent(db, tenant, model)
+    state = await agent.aget_state({"configurable": {"thread_id": namespaced}})
+    interrupts = list(state.interrupts or [])
+    return {
+        "status": "paused" if interrupts else "done",
+        "thread_id": client_thread_id,
+        "messages": _history_messages(state.values.get("messages") or []),
+        "interrupts": _serialize_interrupts(interrupts) if interrupts else [],
+    }
+
+
 @router.post("/chat/resume")
 async def ai_chat_resume(
     body: ChatResumeRequest,
@@ -283,21 +353,7 @@ async def ai_chat_resume(
     decisions = _validate_decisions(body.decisions)
     tenant = tenant_context_from_user(current_user)
     _, namespaced = _namespaced_thread(current_user, body.thread_id)
-    read_tools = build_read_tools(db, tenant)
-    write_tools = [
-        *build_sale_write_tools(db, tenant),
-        *build_payment_write_tools(db, tenant),
-        *build_supplier_payment_write_tools(db, tenant),
-        *build_expense_write_tools(db, tenant),
-        *build_purchase_write_tools(db, tenant),
-        *build_return_write_tools(db, tenant),
-    ]
-    agent = build_master_agent(
-        model=model,
-        checkpointer=get_shared_checkpointer(),
-        extra_tools=read_tools,
-        write_tools=write_tools,
-    )
+    agent = _build_chat_agent(db, tenant, model)
     try:
         result = await agent.ainvoke(
             Command(resume={"decisions": decisions}),
