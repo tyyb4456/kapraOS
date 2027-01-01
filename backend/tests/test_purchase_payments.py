@@ -191,3 +191,41 @@ async def test_report_explains_its_expenses(
     assert total == sum(amount for _code, amount in lines)
     long_ago = {"start_date": "2020-01-01T00:00:00Z", "end_date": "2020-01-31T00:00:00Z"}
     assert await report(**long_ago) == (0, [])
+
+
+@pytest.mark.asyncio
+async def test_a_product_added_from_a_bill_can_be_sold_at_once(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    """The exact requests the Add product form sends, then a sale."""
+    fx = await _make_shop(api_session)
+    await _login(api_session, fx.shop.id)
+
+    async def post(path: str, body: dict) -> dict:
+        response = await mocked_api_client.post(path, json=body)
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    category = await post("/products/categories", {"name": "Khaddar"})
+    variant = {"sku": "KHA-1", "purchase_price": 600, "selling_price": 900, "unit": "meters"}
+    product = await post(
+        "/products",
+        {"name": "Khaddar", "category_id": category["id"], "unit": "meters", "variants": [variant]},
+    )
+    assert product["category"]["name"] == "Khaddar"
+    (saved,) = product["variants"]
+    assert saved["sku"] == "KHA-1"
+
+    line = {"variant_id": saved["id"], "quantity": 12.5, "unit_cost": 600, "cost_status": "known"}
+    stock = {"idempotency_key": "4b7f8f0e-1111-4222-8333-444455556666", "lines": [line]}
+    await post("/inventory/opening", stock)
+    await post("/inventory/opening", stock)  # pressing Save again adds nothing
+
+    sale_line = {"variant_id": saved["id"], "quantity": 2, "unit_price": 900}
+    await post(
+        "/sales", {"items": [sale_line], "payments": [{"amount": 1800, "method": "cash"}]}
+    )
+    left = (await mocked_api_client.get(f"/inventory/{saved['id']}")).json()
+    assert Decimal(left["quantity"]) == Decimal("10.5")
+    profit = await reporting.get_profit_and_loss(api_session, shop_id=fx.shop.id)
+    assert profit.net_profit == 600

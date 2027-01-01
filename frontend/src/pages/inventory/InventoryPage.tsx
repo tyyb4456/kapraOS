@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Bell, ClipboardCheck, Pencil, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
+import { Bell, ClipboardCheck, FolderPlus, Pencil, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
   Alert,
@@ -19,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../components/ui/index.ts';
+import { AddCategoryDialog } from '../../components/products/AddCategoryDialog.tsx';
 import { AddProductDialog } from '../../components/products/AddProductDialog.tsx';
 import { EditProductDialog } from '../../components/products/EditProductDialog.tsx';
 import { formatCurrency, formatQuantity, roundQuantity } from '../../lib/formatters.ts';
@@ -65,6 +66,8 @@ export function InventoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [lastCategory, setLastCategory] = useState<string>();
   const [editing, setEditing] = useState<Product | null>(null);
   const [countRow, setCountRow] = useState<StockRow | null>(null);
   const [levelRow, setLevelRow] = useState<StockRow | null>(null);
@@ -169,9 +172,18 @@ export function InventoryPage() {
             : `Worth ${formatCurrency(worth('cost_price'))} at cost, ${formatCurrency(worth('selling_price'))} at sale price`
         }
         actions={
-          <Button leftIcon={<Plus className="w-4 h-4" />} onClick={() => setAdding(true)}>
-            Add product
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              leftIcon={<FolderPlus className="w-4 h-4" />}
+              onClick={() => setAddingCategory(true)}
+            >
+              Add category
+            </Button>
+            <Button leftIcon={<Plus className="w-4 h-4" />} onClick={() => setAdding(true)}>
+              Add product
+            </Button>
+          </>
         }
       />
 
@@ -334,7 +346,22 @@ export function InventoryPage() {
       </Card>
 
       {adding && (
-        <AddProductDialog categories={categories} onClose={() => setAdding(false)} onSaved={load} />
+        <AddProductDialog
+          categories={categories}
+          initialCategoryId={lastCategory}
+          onClose={() => setAdding(false)}
+          onSaved={load}
+        />
+      )}
+      {addingCategory && (
+        <AddCategoryDialog
+          categories={categories}
+          onClose={() => setAddingCategory(false)}
+          onCreated={(category) => {
+            setLastCategory(category.id);
+            void load();
+          }}
+        />
       )}
       {editing && (
         <EditProductDialog

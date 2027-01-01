@@ -12,6 +12,7 @@ import {
   QuantityInput,
 } from '../../components/ui/index.ts';
 import { PartyDialog } from '../../components/khata/PartyDialog.tsx';
+import { useAddToCatalog } from '../../components/products/useAddToCatalog.tsx';
 import { ProductSearch } from '../../components/products/ProductSearch.tsx';
 import { flattenVariants, type VariantWithProduct } from '../../components/products/variants.ts';
 import { formatCurrency, roundMoney, roundQuantity } from '../../lib/formatters.ts';
@@ -147,6 +148,18 @@ export function NewSalePage() {
     setError(null);
   };
 
+  const isOwner = isOwnerRole(role); // the server lets only owners add to the catalog
+  const catalog = useAddToCatalog({
+    askStock: true,
+    onError: setError,
+    onProduct: (product, hasStock) => {
+      const added = flattenVariants([product]);
+      setVariants((list) => [...added, ...list]);
+      // With several colours the shopkeeper picks one.
+      if (hasStock && added.length === 1) handleAddItem(added[0]);
+    },
+  });
+
   const updateItem = (itemId: string, change: Partial<SaleItem>) => {
     setItems(items.map(i => (i.id === itemId ? { ...i, ...change } : i)));
   };
@@ -251,6 +264,8 @@ export function NewSalePage() {
                   loading={loadingProducts}
                   onPick={handleAddItem}
                   price={v => Number(v.selling_price) || 0}
+                  onAddProduct={isOwner ? catalog.addProduct : undefined}
+                  onAddCategory={isOwner ? catalog.addCategory : undefined}
                 />
               </CardContent>
             </Card>
@@ -346,7 +361,7 @@ export function NewSalePage() {
                   Could not load customers. Check the internet and reopen this page.
                 </p>
               )}
-              {isOwnerRole(role) && (
+              {isOwner && (
                 <Button
                   type="button"
                   variant="outline"
@@ -534,6 +549,7 @@ export function NewSalePage() {
         )}
         {printError && <p className="mt-2 text-xs text-rose-600">{printError}</p>}
       </Dialog>
+      {catalog.dialogs}
       {addingCustomer && (
         <PartyDialog
           kind="customer"

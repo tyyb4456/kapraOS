@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Plus, Search } from 'lucide-react';
-import { Input } from '../ui/index.ts';
+import { FolderPlus, PackagePlus, Plus, Search } from 'lucide-react';
+import { Button, Input } from '../ui/index.ts';
 import { formatCurrency } from '../../lib/formatters.ts';
 import { searchVariants, type VariantWithProduct } from './variants.ts';
 
@@ -12,14 +12,37 @@ interface ProductSearchProps {
   price: (variant: VariantWithProduct) => number;
   /** Something is already on the bill: on phones, suggest products only while searching. */
   hasItems?: boolean;
+  /** Shown to people who may add to the catalog. Gets the typed name. */
+  onAddProduct?: (name?: string) => void;
+  onAddCategory?: () => void;
 }
 
 /** Search box with tappable products. A barcode scanner's Enter adds the item. */
-export function ProductSearch({ variants, loading = false, onPick, price, hasItems = false }: ProductSearchProps) {
+export function ProductSearch({
+  variants,
+  loading = false,
+  onPick,
+  price,
+  hasItems = false,
+  onAddProduct,
+  onAddCategory,
+}: ProductSearchProps) {
   const [query, setQuery] = useState('');
   const term = query.trim();
-  const matches = searchVariants(variants, term);
-  const shown = matches.slice(0, term ? 12 : 6);
+
+  const [categoryId, setCategoryId] = useState('');
+  const categories = [
+    ...new Map(
+      variants.filter((v) => v.category_id).map((v) => [v.category_id!, v.category_name ?? 'Other']),
+    ),
+  ].sort((a, b) => a[1].localeCompare(b[1]));
+  const chosen = categories.some(([id]) => id === categoryId) ? categoryId : '';
+
+  // Typing looks in every category, so nothing seems to be missing.
+  const matches = term
+    ? searchVariants(variants, term)
+    : variants.filter((v) => !chosen || v.category_id === chosen);
+  const shown = matches.slice(0, term || chosen ? 12 : 6);
 
   const whenIdle = hasItems && !term ? 'max-lg:hidden' : '';
 
@@ -53,9 +76,61 @@ export function ProductSearch({ variants, loading = false, onPick, price, hasIte
         }}
         leftIcon={<Search className="w-4 h-4" />}
       />
+      {/* type="button" matters: these sit inside the bill's form. */}
+      {(onAddProduct || onAddCategory) && (
+        <div className="flex flex-wrap gap-2">
+          {onAddProduct && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<PackagePlus className="w-4 h-4" />}
+              onClick={() => onAddProduct(matches.length === 0 ? term : undefined)}
+            >
+              Add product
+            </Button>
+          )}
+          {onAddCategory && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              leftIcon={<FolderPlus className="w-4 h-4" />}
+              onClick={onAddCategory}
+            >
+              Add category
+            </Button>
+          )}
+        </div>
+      )}
+      {!term && categories.length > 1 && (
+        <div role="group" aria-label="Category" className={`flex gap-2 overflow-x-auto pb-1 ${whenIdle}`}>
+          {[['', 'All'], ...categories].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={chosen === id}
+              onClick={() => setCategoryId(id)}
+              className={`h-10 shrink-0 px-4 rounded-full border text-sm font-medium cursor-pointer ${
+                chosen === id
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                  : 'border-[var(--clay-border)] text-zinc-700 dark:text-zinc-200 hover:bg-[var(--clay-surface-soft)]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {shown.length === 0 ? (
         <p className="py-3 text-center text-sm text-zinc-500">
-          {loading ? 'Loading products...' : term ? 'No product found' : 'No products added yet'}
+          {loading ? 'Loading products...' : term
+              ? onAddProduct
+                ? 'No product found. Press Add product to make it.'
+                : 'No product found'
+              : onAddProduct
+                ? 'No products yet. Press Add product to make your first one.'
+                : 'No products added yet'}
         </p>
       ) : (
         <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 ${whenIdle}`}>

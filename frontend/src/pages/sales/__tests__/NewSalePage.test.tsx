@@ -14,7 +14,15 @@ vi.mock('../../../lib/api/shops.ts', () => ({
   getShopSettings: vi.fn().mockResolvedValue({ name: 'Ahmed Fabrics', phone: '0300-1234567' }),
 }));
 vi.mock('../../../context/AuthContext.tsx', () => ({ useAuth: () => auth }));
+const catalog = vi.hoisted(() => ({
+  getCategories: vi.fn(),
+  createCategory: vi.fn(),
+  createProduct: vi.fn(),
+}));
+const stock = vi.hoisted(() => ({ postOpeningInventory: vi.fn() }));
+vi.mock('../../../lib/api/openingInventory.ts', () => stock);
 vi.mock('../../../lib/api/products.ts', () => ({
+  ...catalog,
   getProducts: vi.fn().mockResolvedValue([
     {
       name: 'Black Lawn',
@@ -205,5 +213,95 @@ describe('NewSalePage payments', () => {
         expect.objectContaining({ customer_id: 'c1', payments: [] }),
       ),
     );
+  });
+});
+
+describe('NewSalePage catalog', () => {
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const type = (label: string | RegExp, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.role = 'owner';
+    createSale.mockResolvedValue({ id: 'sale-1', invoice_number: 'INV-000007' });
+    catalog.getCategories.mockResolvedValue([{ id: 'c1', name: 'Lawn' }]);
+    catalog.createProduct.mockImplementation(async (data) => ({
+      id: 'p2',
+      name: data.name,
+      unit: data.unit,
+      category_id: data.category_id,
+      category: { id: 'c1', name: 'Lawn' },
+      variants: [{ id: 'v2', is_active: true, ...data.variants[0] }],
+    }));
+    stock.postOpeningInventory.mockResolvedValue({});
+  });
+
+  it('makes a product with its stock and puts it on the bill', async () => {
+    await openWithOneItem();
+    type('Search product', 'Khaddar');
+    press('Add product');
+    await screen.findByRole('dialog');
+    expect((screen.getByLabelText('Product name') as HTMLInputElement).value).toBe('Khaddar');
+    type('Sale price (Rs)', '900');
+    type(/how much do you have now/i, '12.5');
+    press('Save product');
+    expect(await screen.findByText(/enter the cost price too/i)).toBeTruthy();
+    expect(catalog.createProduct).not.toHaveBeenCalled();
+
+    type('Cost price (Rs)', '600');
+    press('Save product');
+    expect(await screen.findByLabelText('Remove Khaddar')).toBeTruthy();
+    expect(screen.getByLabelText('Remove Black Lawn')).toBeTruthy();
+    expect(stock.postOpeningInventory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lines: [expect.objectContaining({ variant_id: 'v2', quantity: 12.5, unit_cost: 600, cost_status: 'known' })],
+      }),
+    );
+    expect(createSale).not.toHaveBeenCalled();
+  });
+
+  it('never makes the product twice when only its stock failed', async () => {
+    stock.postOpeningInventory.mockRejectedValueOnce(new Error('No internet.'));
+    await openWithOneItem();
+    press('Add product');
+    await screen.findByRole('dialog');
+    type('Product name', 'Khaddar');
+    type('Sale price (Rs)', '900');
+    type('Cost price (Rs)', '600');
+    type(/how much do you have now/i, '5');
+    press('Save product');
+    expect(await screen.findByText(/product is saved, but its stock is not/i)).toBeTruthy();
+    press('Save product');
+    expect(await screen.findByLabelText('Remove Khaddar')).toBeTruthy();
+    expect(catalog.createProduct).toHaveBeenCalledTimes(1);
+    const [first, second] = stock.postOpeningInventory.mock.calls.map(([sent]) => sent);
+    expect(second).toEqual(first); // same key, so the server cannot count it twice
+  });
+
+  it('adds a category and starts the next product in it', async () => {
+    catalog.createCategory.mockResolvedValue({ id: 'c2', name: 'Wool' });
+    await openWithOneItem();
+    press('Add category');
+    await screen.findByRole('dialog');
+    type('Category name', 'lawn');
+    press('Save category');
+    expect(await screen.findByText('You already have this category.')).toBeTruthy();
+    type('Category name', 'Wool');
+    press('Save category');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(createSale).not.toHaveBeenCalled();
+
+    catalog.getCategories.mockResolvedValue([{ id: 'c1', name: 'Lawn' }, { id: 'c2', name: 'Wool' }]);
+    press('Add product');
+    await screen.findByRole('dialog');
+    expect((screen.getByLabelText('Category') as HTMLSelectElement).value).toBe('c2');
+  });
+
+  it('does not offer staff what only the owner may add', async () => {
+    auth.role = 'cashier';
+    await openWithOneItem();
+    expect(screen.queryByRole('button', { name: 'Add product' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add category' })).toBeNull();
   });
 });

@@ -12,6 +12,7 @@ import {
   QuantityInput,
 } from '../../components/ui/index.ts';
 import { PartyDialog } from '../../components/khata/PartyDialog.tsx';
+import { useAddToCatalog } from '../../components/products/useAddToCatalog.tsx';
 import { ProductSearch } from '../../components/products/ProductSearch.tsx';
 import { flattenVariants, type VariantWithProduct } from '../../components/products/variants.ts';
 import { formatCurrency, roundMoney, roundQuantity } from '../../lib/formatters.ts';
@@ -101,6 +102,16 @@ export function NewPurchasePage() {
       newLine(variant),
     ]);
   };
+
+  const catalog = useAddToCatalog({
+    askStock: false, // this purchase is what brings the stock
+    onError: setError,
+    onProduct: (product) => {
+      const added = flattenVariants([product]);
+      setVariants((list) => [...added, ...list]);
+      if (added.length === 1) handleAddItem(added[0]);
+    },
+  });
 
   const total = roundMoney(items.reduce((sum, i) => sum + roundMoney(i.quantity * i.unit_cost), 0));
 
@@ -208,6 +219,8 @@ export function NewPurchasePage() {
               loading={loading}
               onPick={handleAddItem}
               price={usualCost}
+              onAddProduct={catalog.addProduct}
+              onAddCategory={catalog.addCategory}
             />
           </CardContent>
         </Card>
@@ -317,6 +330,7 @@ export function NewPurchasePage() {
         </div>
       </form>
 
+      {catalog.dialogs}
       {addingSupplier && (
         <PartyDialog
           kind="supplier"
