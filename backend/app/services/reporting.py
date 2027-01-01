@@ -175,6 +175,15 @@ class DashboardSummary:
 
 
 @dataclass(frozen=True)
+class ExpenseLine:
+    """One expense account's share of a period's expenses."""
+
+    code: str
+    name: str
+    amount: Decimal
+
+
+@dataclass(frozen=True)
 class FinancialSummary:
     """Period P&L plus current Khata balances for the Reports page.
 
@@ -192,6 +201,8 @@ class FinancialSummary:
     total_cogs: Decimal
     gross_profit: Decimal
     total_expenses: Decimal
+    #: What `total_expenses` is made of, largest first.
+    expense_breakdown: tuple[ExpenseLine, ...]
     net_profit: Decimal
     receivables: Decimal
     payables: Decimal
@@ -434,6 +445,38 @@ async def _expense_activity_for_period(
 
     row = (await session.execute(statement)).one()
     return _money(_money(row[0]) - _money(row[1]))
+
+
+async def _expense_breakdown(
+    session: AsyncSession,
+    shop_id: uuid.UUID,
+    start_date: datetime | None,
+    end_date: datetime | None,
+) -> tuple[ExpenseLine, ...]:
+    """Operating expenses per account: the same rows `expenses` adds up."""
+
+    amount = func.sum(LedgerEntry.debit) - func.sum(LedgerEntry.credit)
+    statement = (
+        select(Account.code, Account.name, amount)
+        .select_from(LedgerEntry)
+        .join(Account, Account.id == LedgerEntry.account_id)
+        .where(
+            LedgerEntry.shop_id == shop_id,
+            Account.account_type == AccountType.EXPENSE,
+            Account.code != COST_OF_GOODS_SOLD,
+        )
+        .group_by(Account.code, Account.name)
+        .having(amount != 0)
+        .order_by(amount.desc(), Account.code)
+    )
+    if start_date is not None:
+        statement = statement.where(LedgerEntry.created_at >= start_date)
+    if end_date is not None:
+        statement = statement.where(LedgerEntry.created_at <= end_date)
+    return tuple(
+        ExpenseLine(code=code, name=name, amount=_money(total))
+        for code, name, total in await session.execute(statement)
+    )
 
 
 async def get_profit_and_loss(
@@ -792,6 +835,9 @@ async def get_financial_summary(
         total_cogs=pnl.cogs,
         gross_profit=pnl.gross_profit,
         total_expenses=expenses,
+        expense_breakdown=await _expense_breakdown(
+            session, shop_id, start_date, end_date
+        ),
         net_profit=net_profit,
         receivables=receivables,
         payables=payables,

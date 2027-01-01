@@ -1092,6 +1092,15 @@ body {
     font-variant-numeric: tabular-nums;
   }
 
+  .print-report-detail td {
+    color: #555;
+    font-size: 10pt;
+  }
+
+  .print-report-detail td:first-child {
+    padding-left: 14pt;
+  }
+
   .print-report-total td {
     border-bottom-color: #000;
     font-weight: 700;

@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { formatCurrency, formatDate } from '../../lib/formatters.ts';
+import { reportLines } from './report.ts';
 import type { FinancialSummary } from '../../types/index.ts';
 
 interface PrintableReportProps {
@@ -13,13 +14,7 @@ interface PrintableReportProps {
  * print rules in index.css hide the app and show only this sheet.
  */
 export function PrintableReport({ shopName, periodLabel, summary }: PrintableReportProps) {
-  const rows: Array<{ label: string; value: number; strong?: boolean }> = [
-    { label: 'Total sales', value: summary.total_sales },
-    { label: 'Cost of goods sold', value: -summary.total_cogs },
-    { label: 'Gross profit', value: summary.gross_profit, strong: true },
-    { label: 'Operating expenses', value: -summary.total_expenses },
-    { label: 'Net profit', value: summary.net_profit, strong: true },
-  ];
+  const rows = reportLines(summary);
   const khata = [
     { label: 'Customers owe the shop', value: summary.receivables },
     { label: 'Shop owes suppliers', value: summary.payables },
@@ -29,22 +24,22 @@ export function PrintableReport({ shopName, periodLabel, summary }: PrintableRep
     <section className="print-sheet print-report" aria-hidden="true">
       <h1>{shopName}</h1>
       <p>
-        Financial report: {periodLabel}
+        Profit report: {periodLabel}
         <br />
         {formatDate(summary.period_start)} to {formatDate(summary.period_end)}
       </p>
-      <h2>Income statement</h2>
+      <h2>Profit</h2>
       <table>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.label} className={row.strong ? 'print-report-total' : undefined}>
+            <tr key={row.label} className={row.total ? 'print-report-total' : row.detail ? 'print-report-detail' : undefined}>
               <td>{row.label}</td>
               <td>{formatCurrency(row.value)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <h2>Khata balances today</h2>
+      <h2>Khata as of {formatDate(new Date())}</h2>
       <table>
         <tbody>
           {khata.map((row) => (

@@ -479,6 +479,8 @@ export interface FinancialSummary {
   total_cogs: number;
   gross_profit: number;
   total_expenses: number;
+  /** What total_expenses is made of, by ledger account code. */
+  expense_breakdown: Array<{ code: string; name: string; amount: number }>;
   net_profit: number;
   receivables: number;
   payables: number;

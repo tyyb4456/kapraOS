@@ -123,6 +123,16 @@ class DashboardResponse(BaseModel):
     notes: list[str]
 
 
+class ExpenseLineResponse(BaseModel):
+    """One expense account's share of a period's expenses."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    code: str
+    name: str
+    amount: Decimal
+
+
 class FinancialSummaryResponse(BaseModel):
     """Period P&L plus Khata balances for the Reports page."""
 
@@ -134,6 +144,7 @@ class FinancialSummaryResponse(BaseModel):
     total_cogs: Decimal
     gross_profit: Decimal
     total_expenses: Decimal
+    expense_breakdown: list[ExpenseLineResponse]
     net_profit: Decimal
     receivables: Decimal
     payables: Decimal

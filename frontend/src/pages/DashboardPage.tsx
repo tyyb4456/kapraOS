@@ -173,7 +173,7 @@ function HomeContent({ data: { summary, trend, sales, lowStock } }: { data: Home
           )}
         </Panel>
 
-        <Panel title={profit < 0 ? 'Loss today' : 'Profit today'} to="/reports" link="Reports">
+        <Panel title={profit < 0 ? 'Loss today' : 'Profit today'} to="/reports?period=today" link="Reports">
           <p className="home-figure" data-loss={profit < 0}>
             {formatCurrency(Math.abs(profit))}
           </p>

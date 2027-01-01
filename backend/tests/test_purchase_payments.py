@@ -160,3 +160,34 @@ async def test_stock_corrections_reach_profit_and_stock_value(
         f"Only 8.5 {fx.variant.unit.value} of {fx.product.name} in stock.",
     )
     assert await books() == (850, -150)
+
+
+@pytest.mark.asyncio
+async def test_report_explains_its_expenses(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    fx = await _make_shop(api_session)
+    await _login(api_session, fx.shop.id)
+    await _stock(api_session, fx, quantity="10")
+    for category, amount in (("rent", "900"), ("rent", "100"), ("transport", "50")):
+        response = await mocked_api_client.post(
+            "/expenses",
+            json={"category": category, "amount": amount, "payment_method": "cash"},
+        )
+        assert response.status_code == 201, response.text
+    await mocked_api_client.post(
+        f"/inventory/{fx.variant.id}/adjust", params={"quantity_delta": "-2"}
+    )
+
+    async def report(**params: str) -> tuple[Decimal, list[tuple[str, Decimal]]]:
+        response = await mocked_api_client.get("/reports/financial-summary", params=params)
+        assert response.status_code == 200, response.text
+        data = response.json()
+        lines = [(row["code"], Decimal(row["amount"])) for row in data["expense_breakdown"]]
+        return Decimal(data["total_expenses"]), lines
+
+    total, lines = await report(period="all")
+    assert lines == [("5100", 1000), ("5800", 200), ("5500", 50)]
+    assert total == sum(amount for _code, amount in lines)
+    long_ago = {"start_date": "2020-01-01T00:00:00Z", "end_date": "2020-01-31T00:00:00Z"}
+    assert await report(**long_ago) == (0, [])
