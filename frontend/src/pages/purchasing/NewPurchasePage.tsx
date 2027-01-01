@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { AlertCircle, Trash2 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { AlertCircle, Trash2, UserPlus } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
   Button,
@@ -11,14 +11,15 @@ import {
   NumberInput,
   QuantityInput,
 } from '../../components/ui/index.ts';
+import { PartyDialog } from '../../components/khata/PartyDialog.tsx';
 import { ProductSearch } from '../../components/products/ProductSearch.tsx';
 import { flattenVariants, type VariantWithProduct } from '../../components/products/variants.ts';
 import { formatCurrency, roundMoney, roundQuantity } from '../../lib/formatters.ts';
 import { createPurchase, type CreatePurchaseRequest } from '../../lib/api/purchases.ts';
 import { getProducts } from '../../lib/api/products.ts';
-import { getSuppliers } from '../../lib/api/suppliers.ts';
+import { createSupplier, getSuppliers } from '../../lib/api/suppliers.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
-import type { Supplier } from '../../types/index.ts';
+import type { PaymentMethod, Supplier } from '../../types/index.ts';
 
 interface PurchaseItem {
   id: string;
@@ -30,11 +31,38 @@ interface PurchaseItem {
   unit_cost: number;
 }
 
+const PAYMENT_OPTIONS: Array<{ value: PaymentMethod | 'khata'; label: string }> = [
+  { value: 'khata', label: 'Pay later (khata)' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'bank', label: 'Bank' },
+  { value: 'jazzcash', label: 'JazzCash' },
+  { value: 'easypaisa', label: 'Easypaisa' },
+  { value: 'card', label: 'Card' },
+  { value: 'other', label: 'Other' },
+];
+
+const newLine = (variant: VariantWithProduct): PurchaseItem => ({
+  id: crypto.randomUUID(),
+  variant_id: variant.id,
+  product_name: variant.product_name,
+  sku: variant.sku,
+  unit: variant.unit,
+  quantity: 1,
+  unit_cost: usualCost(variant),
+});
+
 const usualCost = (variant: VariantWithProduct) => Number(variant.purchase_price) || 0;
 
 export function NewPurchasePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  // "Buy more" on the Stock page opens this page with the product already added.
+  const [searchParams] = useSearchParams();
+  const startWith = searchParams.get('variant');
+  const [method, setMethod] = useState<PaymentMethod | 'khata'>('khata');
+  // null means the bill is paid in full.
+  const [amountPaid, setAmountPaid] = useState<number | null>(null);
+  const [addingSupplier, setAddingSupplier] = useState(false);
   const [supplierId, setSupplierId] = useState<string>('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [items, setItems] = useState<PurchaseItem[]>([]);
@@ -47,12 +75,15 @@ export function NewPurchasePage() {
   useEffect(() => {
     Promise.all([getProducts(), getSuppliers()])
       .then(([products, supplierList]) => {
-        setVariants(flattenVariants(products));
+        const list = flattenVariants(products);
+        setVariants(list);
+        const wanted = list.find((v) => v.id === startWith);
+        if (wanted) setItems((prev) => (prev.length > 0 ? prev : [newLine(wanted)]));
         setSuppliers(supplierList);
       })
       .catch(() => setError('Could not load products and suppliers. Reopen this page.'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [startWith]);
 
   const updateItem = (itemId: string, change: Partial<PurchaseItem>) => {
     setItems(items.map(i => (i.id === itemId ? { ...i, ...change } : i)));
@@ -67,19 +98,14 @@ export function NewPurchasePage() {
     }
     setItems([
       ...items,
-      {
-        id: crypto.randomUUID(),
-        variant_id: variant.id,
-        product_name: variant.product_name,
-        sku: variant.sku,
-        unit: variant.unit,
-        quantity: 1,
-        unit_cost: usualCost(variant),
-      },
+      newLine(variant),
     ]);
   };
 
   const total = roundMoney(items.reduce((sum, i) => sum + roundMoney(i.quantity * i.unit_cost), 0));
+
+  const paidNow = method === 'khata' ? 0 : roundMoney(amountPaid ?? total);
+  const onKhata = roundMoney(total - paidNow);
 
   const handleRemoveItem = (itemId: string) => {
     setItems(items.filter(i => i.id !== itemId));
@@ -100,6 +126,10 @@ export function NewPurchasePage() {
       setError(`Enter the quantity of ${incomplete.product_name}.`);
       return;
     }
+    if (onKhata < 0) {
+      setError(`Amount paid cannot be more than the bill of ${formatCurrency(total)}.`);
+      return;
+    }
     if (!user?.shopId) {
       setError('Shop not found');
       return;
@@ -117,6 +147,7 @@ export function NewPurchasePage() {
           unit_cost: item.unit_cost,
         })),
         invoice_number: invoiceNumber || undefined,
+        payment: method !== 'khata' && paidNow > 0 ? { amount: paidNow, method } : undefined,
       };
 
       await createPurchase(payload);
@@ -149,14 +180,16 @@ export function NewPurchasePage() {
                   </option>
                 ))}
               </Select>
-              {!loading && suppliers.length === 0 && (
-                <p className="mt-1 text-sm text-zinc-500">
-                  No suppliers yet.{' '}
-                  <Link to="/suppliers" className="underline">
-                    Add a supplier
-                  </Link>
-                </p>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                leftIcon={<UserPlus className="w-4 h-4" />}
+                onClick={() => setAddingSupplier(true)}
+              >
+                New supplier
+              </Button>
             </div>
             <Input
               label="Bill or bilty number (optional)"
@@ -231,6 +264,32 @@ export function NewPurchasePage() {
           </CardContent>
         </Card>
 
+        <Card>
+          <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Select
+              label="Payment"
+              value={method}
+              onChange={e => setMethod(e.target.value as PaymentMethod | 'khata')}
+              options={PAYMENT_OPTIONS}
+            />
+            {method !== 'khata' && (
+              <NumberInput
+                label="Amount paid (Rs)"
+                value={amountPaid ?? 0}
+                onChange={(amount, text) => setAmountPaid(text === '' ? null : amount)}
+                placeholder={String(total)}
+                helperText="Leave empty if paid in full."
+                error={onKhata < 0 ? `More than the bill of ${formatCurrency(total)}.` : undefined}
+              />
+            )}
+            {onKhata > 0 && (
+              <p className="sm:col-span-2 text-sm font-semibold text-amber-700 dark:text-amber-300">
+                {formatCurrency(onKhata)} goes on the supplier khata. You pay it later.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
         <div className="checkout-bar space-y-3">
           {error && (
             <p role="status" className="flex gap-2 text-sm font-medium text-rose-600">
@@ -257,6 +316,24 @@ export function NewPurchasePage() {
           </div>
         </div>
       </form>
+
+      {addingSupplier && (
+        <PartyDialog
+          kind="supplier"
+          onClose={() => setAddingSupplier(false)}
+          onSave={async (form) => {
+            const supplier = await createSupplier({
+              name: form.name,
+              phone: form.phone || undefined,
+              address: form.address || undefined,
+              notes: form.notes || undefined,
+            });
+            setSuppliers((list) => [...list, supplier]);
+            setSupplierId(supplier.id);
+            setError(null);
+          }}
+        />
+      )}
     </PageContainer>
   );
 }

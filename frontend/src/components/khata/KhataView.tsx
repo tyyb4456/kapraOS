@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from '../ui/index.ts';
-import { formatCurrency, formatDate } from '../../lib/formatters.ts';
+import { formatCurrency, formatDate, roundMoney } from '../../lib/formatters.ts';
 import { voidPayment } from '../../lib/api/payments.ts';
 import type { KhataEntry, PaymentMethod } from '../../types/index.ts';
 
@@ -47,16 +47,24 @@ const WORDS = {
     owed: 'owes you',
     advance: 'has paid you in advance',
     pay: 'Receive Payment',
-    bill: 'Sale',
-    paid: 'Payment received',
+    bill: 'Bought on bill',
+    paid: 'Paid you',
+    gaveBack: 'You gave money back',
+    returned: 'Returned goods',
+    totalBills: 'Total bills',
+    totalPaid: 'Paid you',
   },
   supplier: {
     back: { label: 'All suppliers', to: '/suppliers' },
     owed: 'You owe',
     advance: 'You have paid in advance to',
     pay: 'Pay Supplier',
-    bill: 'Purchase',
-    paid: 'Payment made',
+    bill: 'You bought',
+    paid: 'You paid',
+    gaveBack: 'Supplier gave money back',
+    returned: 'You returned goods',
+    totalBills: 'Total bills',
+    totalPaid: 'You paid',
   },
 };
 
@@ -94,16 +102,25 @@ export function KhataView({ kind, partyId, loadParty, loadEntries, recordPayment
     };
   }, [partyId, loadParty, loadEntries]);
 
-  const billAmount = (entry: KhataEntry) => (kind === 'customer' ? entry.debit : entry.credit);
-  const paidAmount = (entry: KhataEntry) => (kind === 'customer' ? entry.credit : entry.debit);
+  /** How much this entry moved what is owed: a bill is plus, a payment is minus. */
+  const changeOf = (entry: KhataEntry) =>
+    kind === 'customer' ? entry.debit - entry.credit : entry.credit - entry.debit;
 
   const describe = (entry: KhataEntry) => {
-    if (entry.entry_type === 'return') return 'Return';
-    return billAmount(entry) > 0 ? words.bill : words.paid;
+    if (entry.entry_type === 'return') return words.returned;
+    if (entry.entry_type === 'adjustment') return 'Correction';
+    if (entry.entry_type === 'payment') return changeOf(entry) > 0 ? words.gaveBack : words.paid;
+    return words.bill;
+  };
+
+  /** What was still owed after an entry, in words instead of a minus sign. */
+  const owedAfter = (amount: number) => {
+    if (Math.abs(amount) < 0.005) return 'Nothing left';
+    return amount > 0 ? `${formatCurrency(amount)} left` : `${formatCurrency(-amount)} advance`;
   };
 
   const handleDeletePayment = async (entry: KhataEntry) => {
-    const amount = formatCurrency(paidAmount(entry) || billAmount(entry));
+    const amount = formatCurrency(Math.abs(changeOf(entry)));
     if (!window.confirm(`Delete this payment of ${amount}? It will be added back to the balance.`)) {
       return;
     }
@@ -118,6 +135,16 @@ export function KhataView({ kind, partyId, loadParty, loadEntries, recordPayment
 
   const balance = Number(party?.current_balance ?? 0);
   const name = party?.name ?? '';
+
+  // Shows where the balance comes from. Hidden unless it adds up exactly.
+  const sumOf = (types: KhataEntry['entry_type'][]) =>
+    roundMoney(
+      entries.filter((e) => types.includes(e.entry_type)).reduce((sum, e) => sum + changeOf(e), 0),
+    );
+  const billed = sumOf(['sale', 'purchase']);
+  const paid = -sumOf(['payment']);
+  const returned = -sumOf(['return']);
+  const addsUp = entries.length > 0 && roundMoney(billed - paid - returned - balance) === 0;
   const summary =
     balance === 0
       ? 'Nothing is owed'
@@ -164,6 +191,13 @@ export function KhataView({ kind, partyId, loadParty, loadEntries, recordPayment
               >
                 {formatCurrency(Math.abs(balance))}
               </div>
+              {addsUp && (
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-zinc-600">
+                  <span>{words.totalBills}: {formatCurrency(billed)}</span>
+                  <span>{words.totalPaid}: {formatCurrency(paid)}</span>
+                  {returned !== 0 && <span>Returned: {formatCurrency(returned)}</span>}
+                </div>
+              )}
             </div>
           )}
           <Button
@@ -183,9 +217,7 @@ export function KhataView({ kind, partyId, loadParty, loadEntries, recordPayment
           <TableHeader>
             <TableRow>
               <TableHead>Details</TableHead>
-              <TableHead align="right">Bill</TableHead>
-              <TableHead align="right">Paid</TableHead>
-              <TableHead align="right">Balance</TableHead>
+              <TableHead align="right">Amount</TableHead>
               <TableHead className="w-14 print:hidden" />
             </TableRow>
           </TableHeader>
@@ -193,14 +225,14 @@ export function KhataView({ kind, partyId, loadParty, loadEntries, recordPayment
             {loading ? (
               Array.from({ length: 4 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell colSpan={5}>
+                  <TableCell colSpan={3}>
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
               ))
             ) : entries.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-center py-8 text-zinc-500">
+                <TableCell colSpan={3} className="text-center py-8 text-zinc-500">
                   No bills or payments yet
                 </TableCell>
               </TableRow>
@@ -217,14 +249,18 @@ export function KhataView({ kind, partyId, loadParty, loadEntries, recordPayment
                     </div>
                     <div className="text-xs text-zinc-500">{formatDate(entry.entry_date, true)}</div>
                   </TableCell>
-                  <TableCell align="right" label="Bill" className="font-tabular">
-                    {billAmount(entry) > 0 ? formatCurrency(billAmount(entry)) : null}
-                  </TableCell>
-                  <TableCell align="right" label="Paid" className="font-tabular text-emerald-700">
-                    {paidAmount(entry) > 0 ? formatCurrency(paidAmount(entry)) : null}
-                  </TableCell>
-                  <TableCell align="right" label="Balance" className="font-tabular font-semibold">
-                    {formatCurrency(entry.balance_after)}
+                  <TableCell align="right" label="Amount" className="font-tabular">
+                    <div>
+                      <div
+                        className={`font-semibold ${changeOf(entry) > 0 ? 'text-rose-700' : 'text-emerald-700'}`}
+                      >
+                        {/* A return refunded in cash does not touch the khata. */}
+                        {changeOf(entry) === 0
+                          ? 'No change'
+                          : `${changeOf(entry) > 0 ? '+' : '−'} ${formatCurrency(Math.abs(changeOf(entry)))}`}
+                      </div>
+                      <div className="text-xs text-zinc-500">{owedAfter(entry.balance_after)}</div>
+                    </div>
                   </TableCell>
                   <TableCell align="right" className="cell-menu print:hidden">
                     {entry.entry_type === 'payment' ? (

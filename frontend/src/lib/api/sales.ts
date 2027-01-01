@@ -7,6 +7,7 @@ export async function getSales(params?: {
   start_date?: string;
   end_date?: string;
   search?: string;
+  payment?: PaymentMethod | 'khata';
   limit?: number;
   offset?: number;
 }): Promise<Sale[]> {

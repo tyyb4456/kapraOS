@@ -13,6 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import DbSession, Owner, ShopId
+from app.api.stock_errors import out_of_stock
 from app.cache import keys as cache_keys
 from app.cache import service as cache_service
 from app.models.purchase import Purchase, PurchaseItem
@@ -29,6 +30,7 @@ from app.schemas.returns import (
     PurchaseReturnResponse,
     PurchaseReturnWithRemainingResponse,
 )
+from app.services import payables as payables_service
 from app.services import purchases as purchases_service
 from app.services import returns as returns_service
 from app.services.inventory import InsufficientStockError
@@ -91,6 +93,31 @@ async def create_purchase(
             discount=body.discount,
             paid_amount=body.paid_amount,
         )
+        if body.payment is not None:
+            # Same transaction: the bill and its payment are saved together or
+            # not at all.
+            await payables_service.record_supplier_payment(
+                db,
+                shop_id=shop_id,
+                supplier_id=body.supplier_id,
+                purchase_id=purchase.id,
+                amount=body.payment.amount,
+                method=body.payment.method,
+            )
+    except payables_service.PaymentExceedsPurchaseDueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The amount paid is more than this bill.",
+        ) from exc
+    except payables_service.PaymentExceedsOutstandingError as exc:
+        # Possible when the supplier already owes the shop, e.g. after returns.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "You owe this supplier less than that, because of money they "
+                "already owe you. Enter a smaller amount."
+            ),
+        ) from exc
     except SupplierNotFoundError as exc:
         raise _not_found(exc) from exc
     except VariantNotFoundError as exc:
@@ -158,6 +185,7 @@ async def list_purchases(
     start_date: datetime | None = None,
     end_date: datetime | None = None,
     search: Annotated[str | None, Query(max_length=100)] = None,
+    unpaid: bool = False,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[PurchaseListItemResponse]:
@@ -170,6 +198,7 @@ async def list_purchases(
         limit=limit,
         offset=offset,
         search=term or None,
+        unpaid=unpaid,
     )
     cached = await cache_service.get_json(cache_key)
     if isinstance(cached, list):
@@ -195,11 +224,26 @@ async def list_purchases(
                 Supplier.name.icontains(term, autoescape=True),
             )
         )
+    if unpaid:
+        open_bills = payables_service.khata_due_by_purchase(shop_id)
+        stmt = stmt.where(Purchase.id.in_(select(open_bills.c.purchase_id)))
     stmt = stmt.order_by(Purchase.created_at.desc(), Purchase.id)
     stmt = stmt.offset(offset).limit(limit)
     results = (await db.execute(stmt)).all()
 
     purchase_ids = [p.id for p, _ in results]
+
+    khata_due: dict[UUID, Decimal] = {}
+    if purchase_ids:
+        open_bills = payables_service.khata_due_by_purchase(
+            shop_id, supplier_ids={p.supplier_id for p, _ in results}
+        )
+        due_rows = await db.execute(
+            select(open_bills.c.purchase_id, open_bills.c.due).where(
+                open_bills.c.purchase_id.in_(purchase_ids)
+            )
+        )
+        khata_due = {purchase_id: due for purchase_id, due in due_rows}
 
     items_count_by_purchase: dict = {}
     if purchase_ids:
@@ -258,6 +302,7 @@ async def list_purchases(
                 total_amount=purchase.total,
                 discount=purchase.discount,
                 paid_amount=purchase.paid_amount,
+                khata_due=khata_due.get(purchase.id, Decimal("0.00")),
                 items_count=item_count,
                 created_at=purchase.created_at,
                 returned_total=returned_total,
@@ -420,7 +465,7 @@ async def update_purchase(
     ) as exc:
         raise _unprocessable(exc) from exc
     except InsufficientStockError as exc:
-        raise _unprocessable(exc) from exc
+        raise await out_of_stock(db, shop_id, exc) from exc
     await db.commit()
     rows = (await db.execute(
         select(PurchaseItem).where(PurchaseItem.purchase_id == purchase.id)
@@ -465,7 +510,7 @@ async def delete_purchase(
     except PurchaseNotFoundError as exc:
         raise _not_found(exc) from exc
     except InsufficientStockError as exc:
-        raise _unprocessable(exc) from exc
+        raise await out_of_stock(db, shop_id, exc) from exc
     except returns_service.PurchaseHasReturnsError as exc:
         raise _unprocessable(exc) from exc
     await db.commit()
@@ -515,9 +560,10 @@ async def create_purchase_return(
         EmptyReturnError,
         InvalidReturnQuantityError,
         ExceedsRemainingQuantityError,
-        InsufficientStockError,
     ) as exc:
         raise _unprocessable(exc) from exc
+    except InsufficientStockError as exc:
+        raise await out_of_stock(db, shop_id, exc) from exc
 
     await db.commit()
     await db.refresh(purchase_return, attribute_names=["items"])

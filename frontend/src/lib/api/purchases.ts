@@ -1,10 +1,14 @@
 import { apiClient } from './client.ts';
-import type { Purchase } from '../../types/index.ts';
+import type { PaymentMethod, Purchase } from '../../types/index.ts';
 
 export async function getPurchases(params?: {
   supplier_id?: string;
   status?: string;
   search?: string;
+  start_date?: string;
+  end_date?: string;
+  /** Only bills with something left to pay. */
+  unpaid?: boolean;
   limit?: number;
   offset?: number;
 }): Promise<Purchase[]> {
@@ -20,7 +24,8 @@ export interface CreatePurchaseRequest {
   }>;
   invoice_number?: string;
   discount?: number;
-  paid_amount?: number;
+  /** Money handed over now. Without it the whole bill goes on khata. */
+  payment?: { amount: number; method: PaymentMethod };
 }
 
 export async function createPurchase(data: CreatePurchaseRequest): Promise<Purchase> {

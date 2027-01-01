@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Bell, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Bell, Pencil, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
   Alert,
@@ -36,14 +36,25 @@ interface StockRow {
   level: number;
 }
 
+/** Rows drawn at a time: a big shop has thousands of products. */
+const ROWS = 100;
+
 /** Same rule as the server: without an alert level, one unreserved unit left is low. */
 const isLow = (row: StockRow) => {
   const limit = row.level > 0 ? row.level : Number(row.stock?.reserved_quantity ?? 0) + 1;
   return row.quantity > 0 && row.quantity <= limit;
 };
 
+const hasStatus = (row: StockRow, status: string) => {
+  if (status === 'low') return row.quantity <= 0 || isLow(row);
+  if (status === 'out') return row.quantity <= 0;
+  return true;
+};
+
 /** Products, their prices and what is on the shelf, in one list. */
 export function InventoryPage() {
+  const navigate = useNavigate();
+  const [shown, setShown] = useState(ROWS);
   const [params, setParams] = useSearchParams();
   const status = params.get('status') ?? 'all';
   const [searchTerm, setSearchTerm] = useState('');
@@ -95,12 +106,16 @@ export function InventoryPage() {
     });
   });
 
+  const tabs = [
+    { value: 'all', label: 'All' },
+    { value: 'low', label: 'Low or finished' },
+    { value: 'out', label: 'Finished' },
+  ].map((tab) => ({ ...tab, count: rows.filter((row) => hasStatus(row, tab.value)).length }));
+
   const words = searchTerm.toLowerCase().split(/\s+/).filter(Boolean);
   const filteredRows = rows.filter((row) => {
     if (category !== 'all' && row.product.category_id !== category) return false;
-    if (status === 'low' && !(isLow(row) || row.quantity <= 0)) return false;
-    if (status === 'out' && row.quantity > 0) return false;
-    if (status === 'in' && row.quantity <= 0) return false;
+    if (!hasStatus(row, status)) return false;
     const text =
       `${row.product.name} ${row.product.code ?? ''} ${row.variant?.sku ?? ''} ${row.variant?.barcode ?? ''}`.toLowerCase();
     return words.every((word) => text.includes(word));
@@ -153,8 +168,8 @@ export function InventoryPage() {
         }
       />
 
-      <div className="grid grid-cols-2 sm:grid-cols-[1fr_12rem_12rem] gap-3">
-        <div className="col-span-2 sm:col-span-1">
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-3">
+        <div>
           <Input
             type="search"
             aria-label="Search stock"
@@ -164,18 +179,6 @@ export function InventoryPage() {
             leftIcon={<Search className="w-4 h-4" />}
           />
         </div>
-        <Select
-          aria-label="Stock level"
-          value={status}
-          onChange={(e) =>
-            setParams(e.target.value === 'all' ? {} : { status: e.target.value }, { replace: true })
-          }
-        >
-          <option value="all">All stock</option>
-          <option value="low">Low or finished</option>
-          <option value="out">Finished</option>
-          <option value="in">In stock</option>
-        </Select>
         <Select
           aria-label="Category"
           value={category}
@@ -188,6 +191,21 @@ export function InventoryPage() {
             </option>
           ))}
         </Select>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((tab) => (
+          <Button
+            key={tab.value}
+            variant={status === tab.value ? 'primary' : 'outline'}
+            aria-pressed={status === tab.value}
+            onClick={() =>
+              setParams(tab.value === 'all' ? {} : { status: tab.value }, { replace: true })
+            }
+          >
+            {loading ? tab.label : `${tab.label} (${tab.count})`}
+          </Button>
+        ))}
       </div>
 
       {error && <Alert variant="danger">{error}</Alert>}
@@ -221,7 +239,7 @@ export function InventoryPage() {
                 </TableCell>
               </TableRow>
             ) : (
-              filteredRows.map((row) => {
+              filteredRows.slice(0, shown).map((row) => {
                 const unit = row.stock?.unit ?? row.variant?.unit ?? row.product.unit;
                 const attributes = Object.values(row.stock?.attributes ?? {}).join(', ');
                 return (
@@ -249,6 +267,7 @@ export function InventoryPage() {
                     </TableCell>
                     <TableCell align="right" label="Sale price" className="font-tabular font-semibold">
                       {row.variant ? formatCurrency(Number(row.variant.selling_price)) : 'Not set'}
+                      {row.variant && <span className="font-normal text-zinc-500"> / {unit}</span>}
                     </TableCell>
                     <TableCell align="right" className="cell-menu">
                       <RowMenu
@@ -261,6 +280,16 @@ export function InventoryPage() {
                           },
                           ...(row.variant
                             ? [
+                                // A product taken off sale cannot be bought either.
+                                ...(row.variant.is_active === false
+                                  ? []
+                                  : [
+                                      {
+                                        label: 'Buy more',
+                                        icon: <ShoppingBag className="w-4 h-4" />,
+                                        onSelect: () => navigate(`/purchases/new?variant=${row.key}`),
+                                      },
+                                    ]),
                                 {
                                   label: 'Low stock alert',
                                   icon: <Bell className="w-4 h-4" />,
@@ -283,6 +312,13 @@ export function InventoryPage() {
             )}
           </TableBody>
         </Table>
+        {filteredRows.length > shown && (
+          <div className="flex justify-center p-3">
+            <Button variant="outline" size="sm" onClick={() => setShown(shown + ROWS)}>
+              Show more ({filteredRows.length - shown} left)
+            </Button>
+          </div>
+        )}
       </Card>
 
       {adding && (

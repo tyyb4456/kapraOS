@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Trash2, AlertCircle, ShoppingCart } from 'lucide-react';
+import { Trash2, AlertCircle, ShoppingCart, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
@@ -11,13 +11,15 @@ import {
   NumberInput,
   QuantityInput,
 } from '../../components/ui/index.ts';
+import { PartyDialog } from '../../components/khata/PartyDialog.tsx';
 import { ProductSearch } from '../../components/products/ProductSearch.tsx';
 import { flattenVariants, type VariantWithProduct } from '../../components/products/variants.ts';
 import { formatCurrency, roundMoney, roundQuantity } from '../../lib/formatters.ts';
 import { createSale, type CreateSaleRequest } from '../../lib/api/sales.ts';
 import { getProducts } from '../../lib/api/products.ts';
-import { getCustomers } from '../../lib/api/customers.ts';
+import { createCustomer, getCustomers } from '../../lib/api/customers.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
+import { isOwnerRole } from '../../context/identity.ts';
 import { usePrintReceipt } from '../../components/sales/usePrintReceipt.tsx';
 import type { Customer, PaymentMethod, Sale } from '../../types/index.ts';
 
@@ -43,7 +45,7 @@ interface SaleItem {
 
 export function NewSalePage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, role } = useAuth();
   const [paymentMethod, setPaymentMethod] = useState<SettlementOption>('cash');
   // null means the bill is paid in full.
   const [amountReceived, setAmountReceived] = useState<number | null>(null);
@@ -53,6 +55,8 @@ export function NewSalePage() {
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [variants, setVariants] = useState<VariantWithProduct[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customersFailed, setCustomersFailed] = useState(false);
+  const [addingCustomer, setAddingCustomer] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [completed, setCompleted] = useState<Sale | null>(null);
@@ -68,8 +72,11 @@ export function NewSalePage() {
   // Runs again after each sale, because a khata sale changes the balances.
   useEffect(() => {
     getCustomers()
-      .then(setCustomers)
-      .catch((err) => console.error('Failed to load customers:', err));
+      .then((list) => {
+        setCustomers(list);
+        setCustomersFailed(false);
+      })
+      .catch(() => setCustomersFailed(true));
   }, [completed]);
 
   const startNewSale = () => {
@@ -96,12 +103,15 @@ export function NewSalePage() {
   // server-computed total by a cent.
   const netTotal = roundMoney(items.reduce((sum, item) => sum + lineTotal(item), 0));
 
-  const paidNow =
+  const received =
     paymentMethod === 'khata'
       ? 0
       : amountReceived === null
       ? netTotal
       : roundMoney(amountReceived);
+  // Only cash has change: a Rs 1,000 note for a Rs 800 bill gives back Rs 200.
+  const change = paymentMethod === 'cash' ? Math.max(0, roundMoney(received - netTotal)) : 0;
+  const paidNow = roundMoney(received - change);
   const dueOnKhata = roundMoney(netTotal - paidNow);
 
   // A limit of 0 or none means the shop has not set one for this customer.
@@ -331,6 +341,22 @@ export function NewSalePage() {
                   </option>
                 ))}
               </Select>
+              {customersFailed && (
+                <p role="status" className="text-sm text-rose-600">
+                  Could not load customers. Check the internet and reopen this page.
+                </p>
+              )}
+              {isOwnerRole(role) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  leftIcon={<UserPlus className="w-4 h-4" />}
+                  onClick={() => setAddingCustomer(true)}
+                >
+                  New customer
+                </Button>
+              )}
 
               <div className="space-y-2">
                 <div className="text-sm font-medium text-zinc-700">Payment</div>
@@ -400,6 +426,12 @@ export function NewSalePage() {
                       <span className="font-tabular">-{formatCurrency(totalDiscount)}</span>
                     </div>
                   </>
+                )}
+                {change > 0 && items.length > 0 && (
+                  <div className="flex justify-between text-base font-semibold">
+                    <span>Give back</span>
+                    <span className="font-tabular">{formatCurrency(change)}</span>
+                  </div>
                 )}
                 {dueOnKhata > 0 && (
                   <div className="flex justify-between font-semibold text-amber-700 dark:text-amber-300">
@@ -486,8 +518,14 @@ export function NewSalePage() {
       >
         <div className="flex justify-between">
           <span>Received</span>
-          <span className="font-tabular font-semibold">{formatCurrency(paidNow)}</span>
+          <span className="font-tabular font-semibold">{formatCurrency(received)}</span>
         </div>
+        {change > 0 && (
+          <div className="flex justify-between">
+            <span>Give back</span>
+            <span className="font-tabular font-semibold">{formatCurrency(change)}</span>
+          </div>
+        )}
         {dueOnKhata > 0 && (
           <div className="flex justify-between text-amber-700 dark:text-amber-300">
             <span>Goes on khata</span>
@@ -496,6 +534,23 @@ export function NewSalePage() {
         )}
         {printError && <p className="mt-2 text-xs text-rose-600">{printError}</p>}
       </Dialog>
+      {addingCustomer && (
+        <PartyDialog
+          kind="customer"
+          onClose={() => setAddingCustomer(false)}
+          onSave={async (form) => {
+            const customer = await createCustomer({
+              name: form.name,
+              phone: form.phone || undefined,
+              email: form.email || undefined,
+              credit_limit: form.credit_limit || undefined,
+            });
+            setCustomers((list) => [...list, customer]);
+            setCustomerId(customer.id);
+            setError(null);
+          }}
+        />
+      )}
       {receipt}
     </PageContainer>
   );

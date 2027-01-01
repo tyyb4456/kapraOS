@@ -164,6 +164,7 @@ def sales_list_key(
     offset: int = 0,
     created_by_user_id: str | None = None,
     search: str | None = None,
+    payment: str | None = None,
 ) -> str:
     # The author filter is part of the key: the owner's "all sales" list and
     # a cashier's "my sales" list must never share a cache entry.
@@ -177,6 +178,7 @@ def sales_list_key(
             "offset": offset,
             "created_by_user_id": created_by_user_id,
             "search": search,
+            "payment": payment,
         }
     )
     return f"{shop_prefix(shop_id)}:sales:list:{digest}"
@@ -201,6 +203,7 @@ def purchase_list_key(
     limit: int = 100,
     offset: int = 0,
     search: str | None = None,
+    unpaid: bool = False,
 ) -> str:
     digest = filters_hash(
         {
@@ -210,6 +213,7 @@ def purchase_list_key(
             "limit": limit,
             "offset": offset,
             "search": search,
+            "unpaid": unpaid,
         }
     )
     return f"{shop_prefix(shop_id)}:purchases:list:{digest}"

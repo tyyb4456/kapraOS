@@ -22,24 +22,26 @@ import {
   Badge,
   Skeleton,
   Dialog,
-  DatePicker,
+  PeriodFilter,
 } from '../../components/ui/index.ts';
-import { formatCurrency, formatDate, localDayRange, toDateInput } from '../../lib/formatters.ts';
+import { formatCurrency, formatDate } from '../../lib/formatters.ts';
 import { getSales, updateSale, deleteSale } from '../../lib/api/sales.ts';
 import { getCustomers } from '../../lib/api/customers.ts';
 import { SaleReturnDialog } from '../../components/returns/SaleReturnDialog.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { isOwnerRole } from '../../context/identity.ts';
-import type { Sale, Customer } from '../../types/index.ts';
+import type { Sale, Customer, PaymentMethod } from '../../types/index.ts';
 import { usePrintReceipt } from '../../components/sales/usePrintReceipt.tsx';
+import { daysAgo, isDay, periodRange, usePeriod } from '../../lib/usePeriod.ts';
 import { useDebounced, usePagedList } from '../../lib/usePagedList.ts';
+
+type PaymentFilter = PaymentMethod | 'khata' | 'all';
 
 export function SalesPage() {
   const { role } = useAuth();
   const isOwner = isOwnerRole(role); // staff may only view and print
   const [searchTerm, setSearchTerm] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState('all');
-  const [dateFilter, setDateFilter] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>('all');
   const [error, setError] = useState<string | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [editing, setEditing] = useState<Sale | null>(null);
@@ -49,10 +51,21 @@ export function SalesPage() {
 
   const { printReceipt, printingId, error: printError, receipt } = usePrintReceipt();
   const search = useDebounced(searchTerm.trim());
+
+  const { period, hasChosen, setPeriod } = usePeriod('today', search, searchTerm);
+  const today = daysAgo(0);
+
   const load = useCallback(
-    (limit: number, offset: number) =>
-      getSales({ search: search || undefined, ...(dateFilter ? localDayRange(dateFilter) : {}), limit, offset }),
-    [search, dateFilter],
+    (limit: number, offset: number) => {
+      return getSales({
+        search: search || undefined,
+        payment: paymentFilter === 'all' ? undefined : paymentFilter,
+        ...periodRange(period),
+        limit,
+        offset,
+      });
+    },
+    [search, paymentFilter, period],
   );
   const {
     items: sales,
@@ -70,23 +83,7 @@ export function SalesPage() {
       .catch(() => undefined);
   }, []);
 
-  const filteredSales = sales.filter((sale) => {
-    if (paymentFilter !== 'all') {
-      // Part-paid bills count too: the rest of the bill is on khata.
-      const hasKhataBadge = !sale.payment_method || Number(sale.due_amount ?? 0) > 0;
-      if (paymentFilter === 'khata') {
-        if (!hasKhataBadge && (sale.payment_method as string | null | undefined) !== 'khata') return false;
-      } else {
-        const method = sale.payment_method === 'bank' ? 'bank_transfer' : sale.payment_method;
-        if (method !== paymentFilter) return false;
-      }
-    }
-    return true;
-  });
-
   const getPaymentLabel = (sale: Sale) => {
-    const due = toNum(sale.due_amount);
-    if (!sale.payment_method || (toNum(sale.paid_amount) === 0 && due > 0)) return 'Khata';
     const labels: Record<string, string> = {
       cash: 'Cash',
       card: 'Card',
@@ -95,15 +92,17 @@ export function SalesPage() {
       easypaisa: 'Easypaisa',
       other: 'Other',
     };
-    return labels[sale.payment_method] ?? sale.payment_method;
+    const methods = sale.payment_methods ?? (sale.payment_method ? [sale.payment_method] : []);
+    const names = methods.map((method) => labels[method] ?? method);
+    // Whatever was not paid at the counter went on khata, even if it is cleared now.
+    if (toNum(sale.due_amount) > 0) names.push('Khata');
+    return names.join(' + ') || 'Nothing to pay';
   };
 
   const toNum = (v: number | string | null | undefined): number => {
     const n = Number(v ?? 0);
     return Number.isFinite(n) ? n : 0;
   };
-
-  const todayStr = () => toDateInput(new Date());
 
   const getSaleAmounts = (sale: Sale) => {
     const gross = toNum(sale.total_amount);
@@ -126,6 +125,12 @@ export function SalesPage() {
     }
     return null;
   };
+
+  let emptyMessage = 'No sales yet';
+  if (search || paymentFilter !== 'all') emptyMessage = 'No sales found';
+  else if (period === today) emptyMessage = 'No sales today';
+  else if (isDay(period)) emptyMessage = 'No sales on this day';
+  else if (period) emptyMessage = 'No sales in these days';
 
   const openEdit = (sale: Sale) => {
     setEditing(sale);
@@ -184,45 +189,36 @@ export function SalesPage() {
         }
       />
 
-      <div className="grid grid-cols-2 sm:flex gap-3">
-        <div className="col-span-2 flex-1">
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="flex-1">
           <Input
             type="search"
             aria-label="Search sales"
-            placeholder="Search bill number or customer"
+            placeholder="Search all bills by number or customer"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             leftIcon={<Search className="w-4 h-4" />}
           />
         </div>
-        <div className="flex gap-2 max-sm:col-span-2">
-          <Button
-            variant={dateFilter === todayStr() ? 'primary' : 'outline'}
-            onClick={() => setDateFilter(dateFilter === todayStr() ? '' : todayStr())}
-          >
-            Today
-          </Button>
-          <div className="flex-1 sm:w-44">
-            <DatePicker value={dateFilter} onChange={setDateFilter} placeholder="Any date" />
-          </div>
-        </div>
-        <div className="col-span-2 sm:w-44">
+        <div className="sm:w-44">
           <Select
             aria-label="Payment"
             value={paymentFilter}
-            onChange={(e) => setPaymentFilter(e.target.value)}
+            onChange={(e) => setPaymentFilter(e.target.value as PaymentFilter)}
           >
             <option value="all">All payments</option>
             <option value="cash">Cash</option>
-            <option value="khata">Khata</option>
+            <option value="khata">Khata, not paid yet</option>
             <option value="jazzcash">JazzCash</option>
             <option value="easypaisa">Easypaisa</option>
-            <option value="bank_transfer">Bank</option>
+            <option value="bank">Bank</option>
             <option value="card">Card</option>
             <option value="other">Other</option>
           </Select>
         </div>
       </div>
+
+      <PeriodFilter period={period} onChange={setPeriod} />
 
       {!editing && (error ?? printError ?? listError) && (
         <Alert variant="danger">{error ?? printError ?? listError}</Alert>
@@ -247,16 +243,27 @@ export function SalesPage() {
                   </TableCell>
                 </TableRow>
               ))
-            ) : filteredSales.length === 0 ? (
+            ) : sales.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="text-center py-8 text-zinc-500">
-                  {searchTerm || dateFilter || paymentFilter !== 'all' ? 'No sales found' : 'No sales yet'}
+                  <p>{emptyMessage}</p>
+                  {search && hasChosen ? (
+                    <Button variant="outline" size="sm" className="mt-3" onClick={() => setPeriod('')}>
+                      Search all dates
+                    </Button>
+                  ) : period === today ? (
+                    <Button variant="outline" size="sm" className="mt-3" onClick={() => setPeriod('7days')}>
+                      Show last 7 days
+                    </Button>
+                  ) : null}
                 </TableCell>
               </TableRow>
             ) : (
-              filteredSales.map((sale) => {
+              sales.map((sale) => {
                 const { net } = getSaleAmounts(sale);
-                const due = toNum(sale.due_amount);
+                const left = toNum(sale.khata_due ?? sale.due_amount);
+                // "Paid" is news only on a bill that started on khata.
+                const cleared = left === 0 && toNum(sale.due_amount) > 0 && net > 0.005;
                 return (
                   <TableRow key={sale.id}>
                     <TableCell className="cell-title">
@@ -270,8 +277,11 @@ export function SalesPage() {
                     <TableCell label="Payment">
                       <span className="inline-flex flex-wrap items-center justify-end sm:justify-start gap-2">
                         {getPaymentLabel(sale)}
-                        {due > 0 && (
-                          <Badge variant="warning">{formatCurrency(due)} on khata</Badge>
+                        {left > 0 && (
+                          <Badge variant="warning">{formatCurrency(left)} left to pay</Badge>
+                        )}
+                        {cleared && sale.status !== 'cancelled' && (
+                          <Badge variant="success">Paid</Badge>
                         )}
                         {getStatusBadge(sale)}
                       </span>

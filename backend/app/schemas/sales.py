@@ -45,6 +45,8 @@ class SaleResponse(BaseModel):
     total: Decimal
     paid_amount: Decimal
     due_amount: Decimal
+    # What is left after general khata payments too. Only GET /sales/{id} fills it.
+    khata_due: Decimal | None = None
     status: SaleStatus
     shop_id: UUID
     created_at: datetime
@@ -67,11 +69,17 @@ class SaleListItemResponse(BaseModel):
     customer_id: UUID | None = None
     customer_name: str | None = None
     payment_method: PaymentMethod | None = None
+    # Every method used on the bill, oldest first (a bill can be part cash,
+    # part bank).
+    payment_methods: list[PaymentMethod] = []
     subtotal: Decimal
     discount: Decimal
     total_amount: Decimal
     paid_amount: Decimal
     due_amount: Decimal
+    # What is left to pay today: `due_amount` less returns and the customer's
+    # general khata payments (oldest bill first).
+    khata_due: Decimal
     items_count: int
     status: SaleStatus
     shop_id: UUID

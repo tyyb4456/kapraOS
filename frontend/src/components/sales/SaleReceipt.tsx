@@ -18,7 +18,9 @@ export function SaleReceipt({ sale, shop }: { sale: SaleDetail; shop: ShopSettin
   const discount = num(sale.discount);
   const returned = num(sale.returned_total);
   const paid = num(sale.paid_amount);
-  const remaining = Math.max(0, roundMoney(num(sale.total) - returned - paid));
+  const unpaidAtCounter = Math.max(0, roundMoney(num(sale.total) - returned - paid));
+  const remaining = num(sale.khata_due ?? unpaidAtCounter);
+  const paidLater = Math.max(0, roundMoney(unpaidAtCounter - remaining));
 
   return createPortal(
     <section className="print-sheet print-receipt" aria-hidden="true">
@@ -59,6 +61,7 @@ export function SaleReceipt({ sale, shop }: { sale: SaleDetail; shop: ShopSettin
         <Row label="Total" value={num(sale.total)} strong />
         {returned > 0 && <Row label="Returned" value={-returned} />}
         <Row label="Paid" value={paid} />
+        {paidLater > 0 && <Row label="Paid later (khata)" value={paidLater} />}
         {remaining > 0 && <Row label="Remaining (khata)" value={remaining} strong />}
       </div>
 

@@ -1,0 +1,101 @@
+"""Paying for a purchase while saving it, and what each bill still has to be paid."""
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+from test_ledger_reversals import _login
+from test_reporting import _make_shop, _sale, _stock
+
+
+@pytest.mark.asyncio
+async def test_purchase_payment_reaches_the_bill_and_the_khata(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    fx = await _make_shop(api_session)
+    await _login(api_session, fx.shop.id)
+    supplier = f"/suppliers/{fx.supplier.id}"
+
+    async def buy(amount: str | None) -> tuple[int, dict]:
+        body: dict = {
+            "supplier_id": str(fx.supplier.id),
+            "items": [{"variant_id": str(fx.variant.id), "quantity": 10, "unit_cost": 100}],
+        }
+        if amount is not None:
+            body["payment"] = {"amount": amount, "method": "cash"}
+        response = await mocked_api_client.post("/purchases", json=body)
+        return response.status_code, response.json()
+
+    code, bill = await buy("400")
+    assert code == 201, bill
+    (row,) = (await mocked_api_client.get("/purchases")).json()
+    assert Decimal(row["khata_due"]) == 600
+    balance = (await mocked_api_client.get(f"{supplier}/balance")).json()
+    assert Decimal(balance["outstanding_balance"]) == 600
+
+    code, error = await buy("1500")
+    assert (code, error["detail"]) == (422, "The amount paid is more than this bill.")
+    assert (await buy("0"))[0] == 422
+
+
+@pytest.mark.asyncio
+async def test_supplier_payments_and_credit_clear_the_oldest_bills_first(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    fx = await _make_shop(api_session)
+    await _login(api_session, fx.shop.id)
+    old = await _stock(api_session, fx, quantity="10")
+    new = await _stock(api_session, fx, quantity="10")
+    old.created_at = new.created_at - timedelta(days=3)
+    await api_session.flush()
+    old_id, new_id = str(old.id), str(new.id)
+
+    async def left(**params: str) -> dict[str, Decimal]:
+        response = await mocked_api_client.get("/purchases", params=params)
+        assert response.status_code == 200, response.text
+        return {row["id"]: Decimal(row["khata_due"]) for row in response.json()}
+
+    async def pay(amount: str, purchase_id: str | None = None) -> None:
+        response = await mocked_api_client.post(
+            f"/suppliers/{fx.supplier.id}/payments",
+            json={"amount": amount, "method": "cash", "purchase_id": purchase_id},
+        )
+        assert response.status_code in (200, 201), response.text
+
+    assert await left() == {old_id: 1000, new_id: 1000}
+    await pay("300")
+    assert await left() == {old_id: 700, new_id: 1000}
+
+    # The newer bill is paid, then half its goods go back: that Rs 500 is a
+    # credit which pays off part of the older bill.
+    await pay("1000", new_id)
+    assert await left() == {old_id: 700, new_id: 0}
+    await api_session.refresh(new, attribute_names=["items"])
+    response = await mocked_api_client.post(
+        f"/purchases/{new_id}/returns",
+        json={"lines": [{"purchase_item_id": str(new.items[0].id), "quantity": 5}]},
+    )
+    assert response.status_code == 201, response.text
+    assert await left() == {old_id: 200, new_id: 0}
+    assert await left(unpaid="true") == {old_id: 200}
+    balance = (
+        await mocked_api_client.get(f"/suppliers/{fx.supplier.id}/balance")
+    ).json()
+    assert Decimal(balance["outstanding_balance"]) == 200
+
+
+@pytest.mark.asyncio
+async def test_deleting_a_purchase_already_sold_names_the_product(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    fx = await _make_shop(api_session)
+    await _login(api_session, fx.shop.id)
+    purchase = await _stock(api_session, fx, quantity="10")
+    await _sale(api_session, fx, quantity="8", customer_id=None)
+    response = await mocked_api_client.delete(f"/purchases/{purchase.id}")
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        f"Only 2 {fx.variant.unit.value} of {fx.product.name} in stock."
+    )

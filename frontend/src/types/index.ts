@@ -303,6 +303,8 @@ export interface SaleDetail {
   total: number | string;
   paid_amount: number | string;
   due_amount?: number | string;
+  /** What is left to pay after later khata payments and returns. */
+  khata_due?: number | string | null;
   items: SaleDetailItem[];
   created_at: string;
   returned_total?: number | string;
@@ -350,11 +352,15 @@ export interface Sale {
   customer_name?: string | null;
   status: SaleStatus;
   payment_method?: PaymentMethod | null;
+  /** Every method used on the bill. */
+  payment_methods?: PaymentMethod[];
   subtotal: number | string;
   discount: number | string;
   total_amount: number | string;
   paid_amount: number | string;
   due_amount?: number | string;
+  /** What is left to pay after later khata payments and returns. */
+  khata_due?: number | string | null;
   items_count: number;
   items?: SaleItem[];
   created_at: string;
@@ -438,6 +444,8 @@ export interface Purchase {
   total_amount: number | string;
   discount: number | string;
   paid_amount: number | string;
+  /** What is left to pay after later khata payments and returns (lists only). */
+  khata_due?: number | string;
   items_count: number;
   items?: PurchaseItem[];
   created_at: string;

@@ -51,6 +51,7 @@ inventory/purchases/sales/receivables services.
 """
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -328,6 +329,88 @@ def _shop_supplier_returns_filter(
     from app.models.returns import PurchaseReturn
 
     return (PurchaseReturn.shop_id == shop_id,)
+
+
+def khata_due_by_purchase(
+    shop_id: uuid.UUID, *, supplier_ids: Collection[uuid.UUID] | None = None
+):
+    """Subquery `(purchase_id, due)`: bills the shop still has to pay.
+
+    The supplier-side twin of `receivables.khata_due_by_sale`. A bill is lowered
+    by its own payments and returns; the supplier's general payments, and any
+    credit from returning goods already paid for, then clear the oldest bills
+    first. Payments come from `Payment` rows, like the Khata balance, so the
+    two always agree. Settled bills have no row.
+    """
+
+    from app.models.returns import PurchaseReturn
+
+    counted = _shop_supplier_payments_filter(shop_id)
+    own_paid = (
+        select(Payment.purchase_id, func.sum(Payment.amount).label("amount"))
+        .where(*counted, Payment.purchase_id.is_not(None))
+        .group_by(Payment.purchase_id)
+        .subquery("own_paid")
+    )
+    returned = (
+        select(
+            PurchaseReturn.purchase_id,
+            func.sum(PurchaseReturn.total_amount).label("amount"),
+        )
+        .where(*_shop_supplier_returns_filter(shop_id))
+        .group_by(PurchaseReturn.purchase_id)
+        .subquery("returned")
+    )
+    general = (
+        select(Payment.supplier_id, func.sum(Payment.amount).label("amount"))
+        .where(*counted, Payment.purchase_id.is_(None))
+        .group_by(Payment.supplier_id)
+        .subquery("general_payments")
+    )
+    # Below zero when goods were returned after the bill was paid.
+    net = (
+        Purchase.total
+        - func.coalesce(own_paid.c.amount, 0)
+        - func.coalesce(returned.c.amount, 0)
+    )
+    own_bills = (
+        select(
+            Purchase.id,
+            Purchase.supplier_id,
+            Purchase.created_at,
+            func.greatest(net, 0).label("due"),
+            func.greatest(-net, 0).label("credit"),
+        )
+        .outerjoin(own_paid, own_paid.c.purchase_id == Purchase.id)
+        .outerjoin(returned, returned.c.purchase_id == Purchase.id)
+        .where(Purchase.shop_id == shop_id)
+    )
+    if supplier_ids is not None:
+        own_bills = own_bills.where(Purchase.supplier_id.in_(supplier_ids))
+    bills = own_bills.subquery("own_bills")
+
+    up_to_here = func.sum(bills.c.due).over(
+        partition_by=bills.c.supplier_id,
+        order_by=(bills.c.created_at, bills.c.id),
+        rows=(None, 0),
+    )
+    credit = func.sum(bills.c.credit).over(partition_by=bills.c.supplier_id)
+    left = (
+        select(
+            bills.c.id.label("purchase_id"),
+            func.least(
+                bills.c.due,
+                up_to_here - credit - func.coalesce(general.c.amount, 0),
+            ).label("due"),
+        )
+        .outerjoin(general, general.c.supplier_id == bills.c.supplier_id)
+        .subquery("bills_left")
+    )
+    return (
+        select(left.c.purchase_id, left.c.due)
+        .where(left.c.due > 0)
+        .subquery("khata_due")
+    )
 
 
 def _apply_date_range(

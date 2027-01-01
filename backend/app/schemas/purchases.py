@@ -7,7 +7,7 @@ from datetime import datetime
 from uuid import UUID
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.payment import PaymentMethod
 
@@ -62,6 +62,9 @@ class PurchaseListItemResponse(BaseModel):
     # silently zeroing it (the update endpoint replaces whatever is sent).
     discount: Decimal
     paid_amount: Decimal
+    # What is left to pay today, after returns and the supplier's general
+    # khata payments (oldest bill first).
+    khata_due: Decimal
     items_count: int = 0
     created_at: datetime
     # Return-aware totals: returned = SUM returns, net = total - returned.
@@ -70,12 +73,21 @@ class PurchaseListItemResponse(BaseModel):
     returns_count: int = 0
 
 
+class PurchasePaymentRequest(BaseModel):
+    """Money handed to the supplier while saving the purchase."""
+
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    method: PaymentMethod
+
+
 class CreatePurchaseRequest(BaseModel):
     supplier_id: UUID
     items: list["PurchaseLineRequest"]
     invoice_number: str | None = None
     discount: Decimal = 0
+    # Only sets the number on the bill. To record money paid, use `payment`.
     paid_amount: Decimal = 0
+    payment: PurchasePaymentRequest | None = None
 
 
 class PurchaseLineRequest(BaseModel):

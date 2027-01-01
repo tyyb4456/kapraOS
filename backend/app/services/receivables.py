@@ -29,8 +29,9 @@ Decisions taken here, because `db_arch.md` does not spell them out:
 * **Unallocated payments.** `Payment.sale_id` is nullable, so "Ahmed handed
   over Rs 5,000" is representable without naming an invoice. Such a payment
   reduces the customer's overall outstanding balance and appears on the
-  statement, but it deliberately does *not* touch any `Sale.paid_amount`:
-  invoice-level allocation is a separate feature and is not invented here. A
+  statement, but it deliberately does *not* touch any `Sale.paid_amount`.
+  Which bills it covers is worked out on read, oldest bill first, by
+  `khata_due_by_sale` - nothing is stored, so voiding it needs no undo. A
   payment that *does* name a sale is allocated to it, which is what keeps Step
   5's `Sale.paid_amount` cache truthful (`db_arch.md` section 28 - due is
   always derived from it, never edited directly).
@@ -51,6 +52,7 @@ transaction, exactly like the inventory/purchases/sales services.
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -546,6 +548,72 @@ async def get_total_outstanding(
         )
     ).scalar()
     return _money(sales) - _money(payments) - _money(returns_total)
+
+
+def khata_due_by_sale(
+    shop_id: uuid.UUID, *, sale_ids: Sequence[uuid.UUID] | None = None
+):
+    """Subquery `(sale_id, due)`: bills with something still left to pay.
+
+    `Sale.due_amount` only knows about payments that name the sale. This also
+    takes off returns and the customer's general Khata payments, which clear
+    the oldest bills first. Bills that are fully settled have no row. Pass
+    `sale_ids` to work out only those bills' customers.
+    """
+
+    from app.models.returns import SaleReturn
+
+    returned = (
+        select(func.coalesce(func.sum(SaleReturn.ar_amount), 0))
+        .where(SaleReturn.sale_id == Sale.id, SaleReturn.shop_id == shop_id)
+        .correlate(Sale)
+        .scalar_subquery()
+    )
+    own_bills = select(
+        Sale.id, Sale.customer_id, Sale.created_at,
+        (Sale.total - Sale.paid_amount - returned).label("due"),
+    ).where(
+        Sale.shop_id == shop_id,
+        Sale.status.in_(QUALIFYING_SALE_STATUSES),
+        Sale.total > Sale.paid_amount,
+    )
+    if sale_ids is not None:
+        # Every open bill of these customers matters: older ones are paid first.
+        customers = select(Sale.customer_id).where(
+            Sale.id.in_(sale_ids), Sale.customer_id.is_not(None)
+        )
+        own_bills = own_bills.where(
+            or_(Sale.id.in_(sale_ids), Sale.customer_id.in_(customers))
+        )
+    bills = own_bills.subquery("own_bills")
+
+    general = (
+        select(Payment.customer_id, func.sum(Payment.amount).label("amount"))
+        .where(
+            *_shop_customer_payments_filter(shop_id),
+            Payment.sale_id.is_(None),
+        )
+        .group_by(Payment.customer_id)
+        .subquery("general_payments")
+    )
+    # Running total of the customer's bills up to and including this one. What
+    # the general payments do not reach is left, capped at the bill's own due.
+    up_to_here = func.sum(bills.c.due).over(
+        partition_by=bills.c.customer_id,
+        order_by=(bills.c.created_at, bills.c.id),
+        rows=(None, 0),
+    )
+    left = (
+        select(
+            bills.c.id.label("sale_id"),
+            func.least(
+                bills.c.due, up_to_here - func.coalesce(general.c.amount, 0)
+            ).label("due"),
+        )
+        .outerjoin(general, general.c.customer_id == bills.c.customer_id)
+        .subquery("bills_left")
+    )
+    return select(left.c.sale_id, left.c.due).where(left.c.due > 0).subquery("khata_due")
 
 
 # --------------------------------------------------------------------------

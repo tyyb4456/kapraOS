@@ -81,6 +81,36 @@ describe('InventoryPage low stock alert', () => {
   });
 });
 
+describe('InventoryPage list', () => {
+  it('counts low and finished products and filters by them', async () => {
+    const more = { ...product, id: 'p2', name: 'Khaddar', variants: [{ ...product.variants[0], id: 'v2' }] };
+    catalog.getProducts.mockResolvedValue([product, more]);
+    render(
+      <MemoryRouter>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('button', { name: 'All (2)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Low or finished (1)' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Finished (1)' }));
+    expect(screen.getByText('Khaddar')).toBeTruthy();
+    expect(screen.queryByText('Black Lawn')).toBeNull();
+  });
+
+  it('draws a big catalog in parts', async () => {
+    catalog.getProducts.mockResolvedValue(
+      Array.from({ length: 130 }, (_, i) => ({ ...product, id: `p${i}`, name: `Suit ${i}`, variants: [] })),
+    );
+    render(
+      <MemoryRouter>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more (30 left)' }));
+    expect(screen.getByText('Suit 129')).toBeTruthy();
+  });
+});
+
 describe('InventoryPage products', () => {
   it('changes only the sale price', async () => {
     await openMenu('Edit or change price');

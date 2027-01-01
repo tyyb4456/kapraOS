@@ -22,16 +22,19 @@ import {
   Badge,
   Skeleton,
   Dialog,
+  PeriodFilter,
 } from '../../components/ui/index.ts';
 import { formatCurrency, formatDate } from '../../lib/formatters.ts';
 import { getPurchases, updatePurchase, deletePurchase } from '../../lib/api/purchases.ts';
 import { getSuppliers } from '../../lib/api/suppliers.ts';
 import { PurchaseReturnDialog } from '../../components/returns/PurchaseReturnDialog.tsx';
 import type { Purchase, Supplier } from '../../types/index.ts';
+import { daysAgo, periodRange, usePeriod } from '../../lib/usePeriod.ts';
 import { useDebounced, usePagedList } from '../../lib/usePagedList.ts';
 
 export function PurchasesPage() {
   const [searchTerm, setSearchTerm] = useState('');
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [editing, setEditing] = useState<Purchase | null>(null);
@@ -40,10 +43,17 @@ export function PurchasesPage() {
   const [returning, setReturning] = useState<Purchase | null>(null);
 
   const search = useDebounced(searchTerm.trim());
+  const { period, hasChosen, setPeriod } = usePeriod('30days', search, searchTerm);
   const load = useCallback(
     (limit: number, offset: number) =>
-      getPurchases({ search: search || undefined, limit, offset }),
-    [search],
+      getPurchases({
+        search: search || undefined,
+        unpaid: unpaidOnly || undefined,
+        ...periodRange(period),
+        limit,
+        offset,
+      }),
+    [search, unpaidOnly, period],
   );
   const {
     items: purchases,
@@ -89,6 +99,11 @@ export function PurchasesPage() {
     }
     return null;
   };
+
+  let emptyMessage = 'No purchases in these days';
+  if (search) emptyMessage = 'No purchases found';
+  else if (unpaidOnly) emptyMessage = 'No unpaid bills in these days';
+  else if (period === daysAgo(0)) emptyMessage = 'No purchases today';
 
   const openEdit = (purchase: Purchase) => {
     setEditing(purchase);
@@ -149,14 +164,30 @@ export function PurchasesPage() {
         }
       />
 
-      <Input
-        type="search"
-        aria-label="Search purchases"
-        placeholder="Search bill number or supplier"
-        value={searchTerm}
-        onChange={(e) => setSearchTerm(e.target.value)}
-        leftIcon={<Search className="w-4 h-4" />}
-      />
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="flex-1">
+          <Input
+            type="search"
+            aria-label="Search purchases"
+            placeholder="Search all purchases by bill number or supplier"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            leftIcon={<Search className="w-4 h-4" />}
+          />
+        </div>
+        <div className="sm:w-44">
+          <Select
+            aria-label="Payment"
+            value={unpaidOnly ? 'unpaid' : 'all'}
+            onChange={(e) => setUnpaidOnly(e.target.value === 'unpaid')}
+          >
+            <option value="all">All bills</option>
+            <option value="unpaid">Not paid yet</option>
+          </Select>
+        </div>
+      </div>
+
+      <PeriodFilter period={period} onChange={setPeriod} />
 
       {!editing && (error ?? listError) && <Alert variant="danger">{error ?? listError}</Alert>}
 
@@ -165,7 +196,7 @@ export function PurchasesPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Purchase</TableHead>
-              <TableHead>Items</TableHead>
+              <TableHead>Payment</TableHead>
               <TableHead align="right">Total</TableHead>
               <TableHead className="w-14" />
             </TableRow>
@@ -182,7 +213,12 @@ export function PurchasesPage() {
             ) : purchases.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={4} className="text-center py-8 text-zinc-500">
-                  {searchTerm ? 'No purchases found' : 'No purchases yet'}
+                  <p>{emptyMessage}</p>
+                  {search && hasChosen && (
+                    <Button variant="outline" size="sm" className="mt-3" onClick={() => setPeriod('')}>
+                      Search all dates
+                    </Button>
+                  )}
                 </TableCell>
               </TableRow>
             ) : (
@@ -200,14 +236,22 @@ export function PurchasesPage() {
                       <span className="font-semibold">{purchase.supplier_name || 'No supplier'}</span>
                     )}
                     <div className="text-xs text-zinc-500">
-                      {[purchase.order_number, formatDate(purchase.created_at)]
+                      {[
+                        purchase.order_number,
+                        formatDate(purchase.created_at),
+                        `${purchase.items_count} ${purchase.items_count === 1 ? 'item' : 'items'}`,
+                      ]
                         .filter(Boolean)
                         .join(' · ')}
                     </div>
                   </TableCell>
-                  <TableCell label="Items">
+                  <TableCell label="Payment">
                     <span className="inline-flex flex-wrap items-center justify-end sm:justify-start gap-2">
-                      {purchase.items_count}
+                      {toNum(purchase.khata_due) > 0 ? (
+                        <Badge variant="warning">{formatCurrency(toNum(purchase.khata_due))} left to pay</Badge>
+                      ) : (
+                        getPurchaseAmounts(purchase).net > 0.005 && <Badge variant="success">Paid</Badge>
+                      )}
                       {getStatusBadge(purchase)}
                     </span>
                   </TableCell>

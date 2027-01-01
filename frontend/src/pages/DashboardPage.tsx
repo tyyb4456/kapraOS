@@ -140,7 +140,7 @@ function HomeContent({ data: { summary, trend, sales, lowStock } }: { data: Home
       label: 'Purchases today',
       value: toNum(summary.today_net_purchases ?? summary.today_purchases),
       hint: plural(summary.today_purchase_count, 'purchase'),
-      to: '/purchases',
+      to: '/purchases?date=today',
     },
     {
       label: 'Customers owe you',
@@ -210,7 +210,7 @@ function HomeContent({ data: { summary, trend, sales, lowStock } }: { data: Home
       </div>
 
       <div className="home-lists">
-        <Panel title="Latest sales" to="/sales" link="See all">
+        <Panel title="Latest sales" to="/sales?date=30days" link="See all">
           {!sales ? (
             <p className="home-empty">Latest sales could not be loaded.</p>
           ) : sales.length === 0 ? (
@@ -223,7 +223,7 @@ function HomeContent({ data: { summary, trend, sales, lowStock } }: { data: Home
                 const back = toNum(sale.returned_total);
                 return (
                   <li key={sale.id}>
-                    <Link to="/sales">
+                    <Link to={`/sales?date=${toDateInput(new Date(sale.created_at))}`}>
                       <span>
                         <b>{sale.customer_name || 'Walk-in customer'}</b>
                         <small>

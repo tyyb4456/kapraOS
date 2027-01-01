@@ -8,7 +8,7 @@ post ledger entries.
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -17,10 +17,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import CurrentUserDep, DbSession, Owner, ShopId
+from app.api.stock_errors import out_of_stock
 from app.cache import keys as cache_keys
 from app.cache import service as cache_service
 from app.models.customer import Customer
-from app.models.payment import Payment
+from app.models.payment import Payment, PaymentMethod
 from app.models.product import Product, ProductVariant
 from app.models.sale import Sale, SaleItem, SaleStatus
 from app.models.user import UserRole
@@ -36,6 +37,7 @@ from app.schemas.sales import (
     SaleSummaryResponse,
     UpdateSaleRequest,
 )
+from app.services import receivables as receivables_service
 from app.services import returns as returns_service
 from app.services import sales as sales_service
 from app.services.inventory import InsufficientStockError
@@ -121,6 +123,8 @@ async def create_sale(
         raise _not_found(exc) from exc
     except (EmptySaleError, InvalidSaleItemError, InvalidSaleTotalsError, DuplicateSaleItemError) as exc:
         raise _unprocessable(exc) from exc
+    except InsufficientStockError as exc:
+        raise await out_of_stock(db, shop_id, exc) from exc
     except IntegrityError:
         # The per-shop invoice-number unique index can lose a race between
         # two concurrent creates (or a caller-supplied duplicate): a clean
@@ -161,6 +165,7 @@ async def list_sales(
     start_date: datetime | None = None,
     end_date: datetime | None = None,
     search: Annotated[str | None, Query(max_length=100)] = None,
+    payment: PaymentMethod | Literal["khata"] | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[SaleListItemResponse]:
@@ -183,6 +188,7 @@ async def list_sales(
         offset=offset,
         created_by_user_id=str(author_filter) if author_filter else None,
         search=term or None,
+        payment=payment.value if isinstance(payment, PaymentMethod) else payment,
     )
     cached = await cache_service.get_json(cache_key)
     if isinstance(cached, list):
@@ -208,6 +214,21 @@ async def list_sales(
                 Customer.name.icontains(term, autoescape=True),
             )
         )
+    if payment is not None:
+        if payment == "khata":
+            # Bills with money still to collect, part-paid ones included.
+            unpaid = receivables_service.khata_due_by_sale(shop_id)
+            stmt = stmt.where(Sale.id.in_(select(unpaid.c.sale_id)))
+        else:
+            stmt = stmt.where(
+                select(Payment.id)
+                .where(
+                    Payment.sale_id == Sale.id,
+                    Payment.shop_id == shop_id,
+                    Payment.method == payment,
+                )
+                .exists()
+            )
     stmt = stmt.order_by(Sale.created_at.desc(), Sale.id)
     stmt = stmt.offset(offset).limit(limit)
     sales = (await db.execute(stmt)).scalars().all()
@@ -222,17 +243,26 @@ async def list_sales(
         )).scalars().all()
         customer_names = {c.id: c.name for c in customers}
 
-    payments_by_sale = {}
+    payments_by_sale: dict[UUID, list[PaymentMethod]] = {}
     if sale_ids:
         payments = (await db.execute(
             select(Payment).where(
                 Payment.sale_id.in_(sale_ids),
                 Payment.shop_id == shop_id,
-            )
+            ).order_by(Payment.created_at, Payment.id)
         )).scalars().all()
         for p in payments:
-            if p.sale_id not in payments_by_sale:
-                payments_by_sale[p.sale_id] = p.method
+            methods = payments_by_sale.setdefault(p.sale_id, [])
+            if p.method not in methods:
+                methods.append(p.method)
+
+    khata_due_by_sale: dict[UUID, Decimal] = {}
+    if sale_ids:
+        unpaid = receivables_service.khata_due_by_sale(shop_id, sale_ids=sale_ids)
+        rows = await db.execute(
+            select(unpaid.c.sale_id, unpaid.c.due).where(unpaid.c.sale_id.in_(sale_ids))
+        )
+        khata_due_by_sale = {sale_id: due for sale_id, due in rows}
 
     items_count_by_sale = {}
     if sale_ids:
@@ -274,12 +304,14 @@ async def list_sales(
             invoice_number=sale.invoice_number,
             customer_id=sale.customer_id,
             customer_name=customer_name,
-            payment_method=payments_by_sale.get(sale.id),
+            payment_method=next(iter(payments_by_sale.get(sale.id, [])), None),
+            payment_methods=payments_by_sale.get(sale.id, []),
             subtotal=sale.subtotal,
             discount=sale.discount,
             total_amount=sale.total,
             paid_amount=sale.paid_amount,
             due_amount=sale.due_amount,
+            khata_due=khata_due_by_sale.get(sale.id, Decimal("0.00")),
             items_count=items_count_by_sale.get(sale.id, 0),
             status=sale.status,
             shop_id=sale.shop_id,
@@ -404,6 +436,10 @@ async def get_sale(
     response.returned_total = returned_total
     response.net_total = Decimal(sale.total) - returned_total
     response.returns_count = int(return_row[1])
+    unpaid = receivables_service.khata_due_by_sale(shop_id, sale_ids=[sale.id])
+    response.khata_due = (await db.execute(
+        select(unpaid.c.due).where(unpaid.c.sale_id == sale.id)
+    )).scalar() or Decimal("0.00")
     return response
 
 
@@ -464,10 +500,11 @@ async def update_sale(
         InvalidSaleTotalsError,
         DuplicateSaleItemError,
         SaleNotEditableError,
-        InsufficientStockError,
         returns_service.SaleHasReturnsError,
     ) as exc:
         raise _unprocessable(exc) from exc
+    except InsufficientStockError as exc:
+        raise await out_of_stock(db, shop_id, exc) from exc
     await db.commit()
     await db.refresh(sale, attribute_names=["items", "payments"])
     response = SaleResponse.model_validate(sale)
