@@ -7,8 +7,8 @@ import {
 
 describe('resolvePageTitle', () => {
   it('resolves exact routes in both layouts', () => {
-    expect(resolvePageTitle('/dashboard', shopRouteTitleMap)).toBe('Dashboard');
-    expect(resolvePageTitle('/settings', shopRouteTitleMap)).toBe('Shop Settings');
+    expect(resolvePageTitle('/dashboard', shopRouteTitleMap)).toBe('Home');
+    expect(resolvePageTitle('/settings', shopRouteTitleMap)).toBe('Settings');
     expect(resolvePageTitle('/admin', adminRouteTitleMap)).toBe('Platform Overview');
     expect(resolvePageTitle('/admin/health', adminRouteTitleMap)).toBe('Platform Health');
   });
@@ -16,9 +16,7 @@ describe('resolvePageTitle', () => {
   it('inherits the longest matching prefix for detail routes', () => {
     expect(resolvePageTitle('/admin/users/user-1', adminRouteTitleMap)).toBe('Platform Users');
     expect(resolvePageTitle('/admin/shops/shop-1', adminRouteTitleMap)).toBe('Platform Shops');
-    expect(resolvePageTitle('/customers/khata/cus-1', shopRouteTitleMap)).toBe(
-      'Customer Khata (Receivables)',
-    );
+    expect(resolvePageTitle('/customers/khata/cus-1', shopRouteTitleMap)).toBe('Customer Khata');
   });
 
   it('falls back to the brand for unknown paths', () => {

@@ -1,7 +1,8 @@
 import { SignIn } from '@clerk/clerk-react';
-import { Store, ArrowRight, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
 import { useNavigate, Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.tsx';
+import { AuthStage } from '../../components/layout/AuthStage.tsx';
 import { Button } from '../../components/ui/Button.tsx';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../../components/ui/Card.tsx';
 
@@ -20,21 +21,8 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--clay-bg)] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      {/* Brand Header */}
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center mb-6">
-        <div className="clay-icon-tile w-10 h-10 bg-[var(--accent)] text-[var(--accent-on)] border-transparent rounded-[14px] mx-auto mb-3">
-          <Store className="w-5 h-5" />
-        </div>
-        <h2 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-          Sign in to KapraOS
-        </h2>
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-          Fabric & Fashion Retail Management System
-        </p>
-      </div>
-
-      <div className="sm:mx-auto sm:w-full sm:max-w-md">
+    <AuthStage title="Sign in to KapraOS" subtitle="Fabric &amp; Fashion Retail Management System">
+      <div>
         {error && (
           <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
             {error}
@@ -59,7 +47,7 @@ export function LoginPage() {
                 </CardTitle>
               </div>
               <CardDescription className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                Clerk publishable key (<code className="text-[11px] bg-zinc-100 dark:bg-zinc-800 px-1 py-0.5 rounded">VITE_CLERK_PUBLISHABLE_KEY</code>) is currently not configured in <code className="text-[11px] bg-zinc-100 dark:bg-zinc-800 px-1 py-0.5 rounded">.env</code>.
+                Clerk publishable key (<code className="text-xs bg-zinc-100 dark:bg-zinc-800 px-1 py-0.5 rounded">VITE_CLERK_PUBLISHABLE_KEY</code>) is currently not configured in <code className="text-xs bg-zinc-100 dark:bg-zinc-800 px-1 py-0.5 rounded">.env</code>.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 pt-1">
@@ -79,6 +67,6 @@ export function LoginPage() {
           </Card>
         )}
       </div>
-    </div>
+    </AuthStage>
   );
 }

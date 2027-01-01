@@ -168,17 +168,11 @@ export function SupplierProfilePage() {
   return (
     <PageContainer>
       <PageHeader
-        title={supplier?.name || 'Supplier Profile'}
-        description="Complete profile: what was bought, when, and the running payable."
-        breadcrumbs={[
-          { label: 'Relationships', href: '/suppliers' },
-          { label: 'Suppliers', href: '/suppliers' },
-          { label: supplier?.name || 'Profile' },
-        ]}
+        title={supplier?.name || 'Supplier'}
         actions={
           <Link to={`/suppliers/khata/${id}`}>
             <Button variant="outline" size="sm" leftIcon={<BookOpen className="w-4 h-4" />}>
-              Open Khata Ledger
+              Khata and payments
             </Button>
           </Link>
         }
@@ -217,7 +211,7 @@ export function SupplierProfilePage() {
                       <span>{supplier.notes}</span>
                     </div>
                   )}
-                  <div className="text-[11px] text-zinc-400 pt-1">
+                  <div className="text-xs text-zinc-400 pt-1">
                     Supplier since {formatDate(supplier?.created_at)}
                   </div>
                 </>
@@ -226,23 +220,16 @@ export function SupplierProfilePage() {
           </Card>
         </div>
 
-        <Card
-          className={
-            outstanding >= 0
-              ? 'bg-zinc-900 text-white border-zinc-900'
-              : 'bg-emerald-900 text-white border-emerald-900'
-          }
-        >
+        <Card>
           <CardContent className="p-4 flex flex-col justify-center">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400">
-              {outstanding >= 0 ? 'Outstanding Payable' : 'Advance to Supplier'}
+            <span className="text-sm text-zinc-600">
+              {outstanding >= 0 ? 'You owe' : 'Advance paid'}
             </span>
-            <div className="text-2xl font-bold font-tabular text-white mt-0.5">
-              {loading ? <Skeleton className="h-7 w-28 bg-zinc-700" /> : formatCurrency(Math.abs(outstanding))}
+            <div
+              className={`text-2xl font-bold font-tabular mt-0.5 ${outstanding > 0 ? 'text-rose-700' : 'text-emerald-700'}`}
+            >
+              {loading ? <Skeleton className="h-7 w-28" /> : formatCurrency(Math.abs(outstanding))}
             </div>
-            <span className="text-[10px] text-zinc-400 mt-1">
-              {outstanding >= 0 ? 'Shop owes supplier' : 'Supplier owes shop'}
-            </span>
           </CardContent>
         </Card>
       </div>
@@ -251,11 +238,11 @@ export function SupplierProfilePage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
         <Card>
           <CardContent className="p-4">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Total Purchases</div>
+            <div className="text-xs font-medium text-zinc-500">Total bought</div>
             <div className="text-lg font-bold font-tabular text-zinc-900 mt-1">
               {loading ? <Skeleton className="h-6 w-20" /> : formatCurrency(balance?.total_purchases ?? 0)}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-0.5">
+            <div className="text-xs text-zinc-400 mt-0.5">
               {balance?.number_of_purchases ?? 0} bill(s)
               {balance?.last_purchase_at && ` · last ${formatDate(balance.last_purchase_at)}`}
             </div>
@@ -263,11 +250,11 @@ export function SupplierProfilePage() {
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Total Paid</div>
+            <div className="text-xs font-medium text-zinc-500">Total paid</div>
             <div className="text-lg font-bold font-tabular text-emerald-700 mt-1">
               {loading ? <Skeleton className="h-6 w-20" /> : formatCurrency(balance?.total_payments ?? 0)}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-0.5">
+            <div className="text-xs text-zinc-400 mt-0.5">
               {balance?.number_of_payments ?? 0} payment(s)
               {balance?.last_payment_at && ` · last ${formatDate(balance.last_payment_at)}`}
             </div>
@@ -275,25 +262,25 @@ export function SupplierProfilePage() {
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Total Returns</div>
+            <div className="text-xs font-medium text-zinc-500">Total returned</div>
             <div className="text-lg font-bold font-tabular text-zinc-900 mt-1">
               {loading ? <Skeleton className="h-6 w-20" /> : formatCurrency(balance?.total_returns ?? 0)}
             </div>
-            <div className="text-[10px] text-zinc-400 mt-0.5">
+            <div className="text-xs text-zinc-400 mt-0.5">
               {balance?.number_of_returns ?? 0} return(s)
             </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">Status</div>
+            <div className="text-xs font-medium text-zinc-500">Status</div>
             <div className="mt-2">
               {loading ? (
                 <Skeleton className="h-5 w-16" />
               ) : outstanding <= 0 ? (
-                <Badge variant="success" size="sm">Clear</Badge>
+                <Badge variant="success" size="sm">All paid</Badge>
               ) : (
-                <Badge variant="warning" size="sm">Payable Due</Badge>
+                <Badge variant="warning" size="sm">Payment due</Badge>
               )}
             </div>
           </CardContent>
@@ -338,7 +325,7 @@ export function SupplierProfilePage() {
       <Tabs defaultValue="purchases">
         <TabList>
           <TabTrigger value="purchases">Purchases ({groupedPurchases.reduce((n, [, ps]) => n + ps.length, 0)})</TabTrigger>
-          <TabTrigger value="transactions">Transactions ({filteredEntries.length})</TabTrigger>
+          <TabTrigger value="transactions">Bills and payments ({filteredEntries.length})</TabTrigger>
         </TabList>
 
         <TabContent value="purchases">
@@ -354,7 +341,7 @@ export function SupplierProfilePage() {
             <Card>
               <CardContent className="p-8 text-center text-sm text-zinc-500">
                 {fromDate || toDate
-                  ? 'No purchases in this date range'
+                  ? 'No purchases between these dates'
                   : 'No purchases from this supplier yet'}
               </CardContent>
             </Card>
@@ -444,10 +431,10 @@ export function SupplierProfilePage() {
                 <TableRow>
                   <TableHead>Date</TableHead>
                   <TableHead>Description</TableHead>
-                  <TableHead>Reference</TableHead>
-                  <TableHead align="right">Credit (Bill +)</TableHead>
-                  <TableHead align="right">Debit (Paid -)</TableHead>
-                  <TableHead align="right">Running Payable</TableHead>
+                  <TableHead>Number</TableHead>
+                  <TableHead align="right">Bill</TableHead>
+                  <TableHead align="right">Paid</TableHead>
+                  <TableHead align="right">Balance</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -466,33 +453,33 @@ export function SupplierProfilePage() {
                   <TableRow>
                     <TableCell colSpan={6} className="text-center py-8 text-zinc-500">
                       {fromDate || toDate
-                        ? 'No transactions in this date range'
-                        : 'No transactions yet for this supplier'}
+                        ? 'Nothing between these dates'
+                        : 'Nothing yet'}
                     </TableCell>
                   </TableRow>
                 ) : (
                   filteredEntries.map((entry) => (
                     <TableRow key={entry.id}>
-                      <TableCell className="text-xs text-zinc-600">
+                      <TableCell label="Date" className="text-zinc-600">
                         {formatDate(entry.entry_date, true)}
                       </TableCell>
-                      <TableCell className={`font-medium ${entry.credit > 0 ? 'text-zinc-900' : 'text-emerald-800'}`}>
+                      <TableCell label="Details" className={`font-medium ${entry.credit > 0 ? 'text-zinc-900' : 'text-emerald-800'}`}>
                         {entry.entry_type === 'return'
-                          ? 'Supplier Return'
+                          ? 'Return'
                           : entry.entry_type === 'purchase'
-                          ? (entry.notes || 'Purchase on Credit')
-                          : (entry.notes || 'Payment Made')}
+                          ? (entry.notes || 'Purchase')
+                          : (entry.notes || 'Payment made')}
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-zinc-500">
+                      <TableCell label="Number" className="text-zinc-500">
                         {entry.reference || '—'}
                       </TableCell>
-                      <TableCell align="right" className="font-tabular text-zinc-900 font-semibold">
+                      <TableCell align="right" label="Bill" className="font-tabular text-zinc-900 font-semibold">
                         {entry.credit > 0 ? formatCurrency(entry.credit) : '—'}
                       </TableCell>
-                      <TableCell align="right" className="font-tabular text-emerald-700 font-semibold">
+                      <TableCell align="right" label="Paid" className="font-tabular text-emerald-700 font-semibold">
                         {entry.debit > 0 ? formatCurrency(entry.debit) : '—'}
                       </TableCell>
-                      <TableCell align="right" className="font-tabular font-bold text-zinc-900">
+                      <TableCell align="right" label="Balance" className="font-tabular font-bold text-zinc-900">
                         {formatCurrency(entry.balance_after)}
                       </TableCell>
                     </TableRow>

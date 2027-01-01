@@ -5,6 +5,16 @@ import { InventoryPage } from '../InventoryPage.tsx';
 
 const api = vi.hoisted(() => ({ getInventory: vi.fn(), updateReorderLevel: vi.fn() }));
 vi.mock('../../../lib/api/inventory.ts', () => api);
+const catalog = vi.hoisted(() => ({
+  getProducts: vi.fn(),
+  getCategories: vi.fn(),
+  updateProduct: vi.fn(),
+  updateVariant: vi.fn(),
+  createProduct: vi.fn(),
+  createCategory: vi.fn(),
+  deleteProduct: vi.fn(),
+}));
+vi.mock('../../../lib/api/products.ts', () => catalog);
 
 // The API sends decimals as strings.
 const item = {
@@ -20,40 +30,93 @@ const item = {
   low_stock_threshold: '0.000',
 };
 
-describe('InventoryPage reorder level', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    api.getInventory.mockResolvedValue([item]);
-  });
+const product = {
+  id: 'p1',
+  name: 'Black Lawn',
+  code: 'LAWN',
+  unit: 'meter',
+  category_id: 'c1',
+  variants: [
+    { id: 'v1', sku: 'LAWN-1', barcode: null, unit: 'meter', purchase_price: '100.00', selling_price: '150.00', is_active: true },
+  ],
+};
 
-  const openEditor = async () => {
-    render(
-      <MemoryRouter>
-        <InventoryPage />
-      </MemoryRouter>,
-    );
-    fireEvent.click(await screen.findByRole('button', { name: /set reorder level/i }));
-    return screen.getByLabelText(/low stock at or below/i);
-  };
+const openMenu = async (choice: string) => {
+  render(
+    <MemoryRouter>
+      <InventoryPage />
+    </MemoryRouter>,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /actions for black lawn/i }));
+  fireEvent.click(screen.getByText(choice));
+};
 
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.getInventory.mockResolvedValue([item]);
+  catalog.getProducts.mockResolvedValue([product]);
+  catalog.getCategories.mockResolvedValue([{ id: 'c1', name: 'Lawn' }]);
+});
+
+describe('InventoryPage low stock alert', () => {
   it('saves a level and updates the stock status', async () => {
     api.updateReorderLevel.mockResolvedValue({ ...item, low_stock_threshold: '25.500' });
-    const input = await openEditor();
-    expect(screen.getByText('Healthy')).toBeTruthy();
-    fireEvent.change(input, { target: { value: '25.5' } });
+    await openMenu('Low stock alert');
+    expect(screen.queryByText('Low')).toBeNull();
+    fireEvent.change(screen.getByLabelText(/tell me when/i), { target: { value: '25.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(screen.getByText('Low Stock')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Low')).toBeTruthy());
     expect(api.updateReorderLevel).toHaveBeenCalledWith('v1', '25.5');
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('rejects an invalid level without calling the API', async () => {
-    const input = await openEditor();
-    fireEvent.change(input, { target: { value: '-3' } });
+    await openMenu('Low stock alert');
+    fireEvent.change(screen.getByLabelText(/tell me when/i), { target: { value: '-3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText(/0 or more/)).toBeTruthy();
     expect(api.updateReorderLevel).not.toHaveBeenCalled();
+  });
+});
+
+describe('InventoryPage products', () => {
+  it('changes only the sale price', async () => {
+    await openMenu('Edit or change price');
+    fireEvent.change(screen.getByLabelText('Sale price (Rs)'), { target: { value: '175' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(catalog.updateVariant).toHaveBeenCalledTimes(1));
+    expect(catalog.updateVariant).toHaveBeenCalledWith('v1', { selling_price: 175 });
+    expect(catalog.updateProduct.mock.calls[0][1]).not.toHaveProperty('unit');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('makes the first category together with the first product', async () => {
+    catalog.getProducts.mockResolvedValue([]);
+    catalog.getCategories.mockResolvedValue([]);
+    catalog.createCategory.mockResolvedValue({ id: 'c9' });
+    render(
+      <MemoryRouter>
+        <InventoryPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText(/no products yet/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Add product' }));
+    fireEvent.change(screen.getByLabelText('Product name'), { target: { value: 'Khaddar' } });
+    fireEvent.change(screen.getByLabelText('Sale price (Rs)'), { target: { value: '900' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save product' }));
+
+    await waitFor(() =>
+      expect(catalog.createProduct).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Khaddar',
+          category_id: 'c9',
+          variants: [expect.objectContaining({ selling_price: 900 })],
+        }),
+      ),
+    );
+    expect(catalog.createCategory).toHaveBeenCalledWith({ name: 'General' });
   });
 });

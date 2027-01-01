@@ -40,7 +40,7 @@ export function Dialog({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-3 sm:p-4">
       <div
         className="fixed inset-0 bg-zinc-950/40 backdrop-blur-xs"
         onClick={onClose}
@@ -50,12 +50,12 @@ export function Dialog({
       <div
         role="dialog"
         aria-modal="true"
-        className={`clay-dialog relative flex max-h-[calc(100dvh-2rem)] w-full ${getWidthClass(maxWidth)} flex-col p-6 transition-all z-10`}
+        className={`clay-dialog relative flex max-h-[calc(100dvh-2rem)] w-full ${getWidthClass(maxWidth)} flex-col p-4 sm:p-6 z-10`}
       >
         <button
           type="button"
           onClick={onClose}
-          className="clay-icon-tile absolute right-4 top-4 p-1.5 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 focus:outline-none"
+          className="clay-icon-tile absolute right-4 top-4 w-10 h-10 -m-1 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
           aria-label="Close"
         >
           <X className="w-4 h-4" />
@@ -63,8 +63,8 @@ export function Dialog({
 
         {(title || description) && (
           <div className="mb-4 shrink-0 space-y-1">
-            {title && <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>}
-            {description && <p className="text-xs text-zinc-500 dark:text-zinc-400">{description}</p>}
+            {title && <h2 className="pr-10 text-lg font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>}
+            {description && <p className="text-sm text-zinc-500 dark:text-zinc-400">{description}</p>}
           </div>
         )}
 

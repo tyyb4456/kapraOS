@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Loader2, Store, XCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { acceptInvitation } from '../../lib/api/employees.ts';
 import {
   clearPendingInviteToken,
   rememberInviteToken,
 } from '../../lib/inviteToken.ts';
+import { AuthStage } from '../../components/layout/AuthStage.tsx';
 import { Button } from '../../components/ui/Button.tsx';
 import {
   Card,
@@ -92,25 +93,13 @@ export function InviteAcceptPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--clay-bg)] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center mb-6">
-        <div className="clay-icon-tile w-10 h-10 bg-[var(--accent)] text-[var(--accent-on)] border-transparent rounded-[14px] mx-auto mb-3">
-          <Store className="w-5 h-5" />
-        </div>
-        <h2 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
-          Join your shop on KapraOS
-        </h2>
-        <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-          Employee invitation
-        </p>
-      </div>
-
-      <div className="sm:mx-auto sm:w-full sm:max-w-md space-y-4">
+    <AuthStage title="Join your shop on KapraOS" subtitle="Employee invitation">
+      <div className="space-y-4">
         {!clerkMissing &&
           (state === 'accepting' || isLoading || (state === 'waiting' && isSignedIn)) && (
           <Card className="shadow-xs border-zinc-200">
             <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-              <Loader2 className="w-5 h-5 animate-spin text-[var(--accent-ink)] dark:text-[var(--accent)]" />
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--accent-ink)]" />
               <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 {isLoading ? 'Checking your session…' : 'Accepting invitation…'}
               </p>
@@ -219,6 +208,6 @@ export function InviteAcceptPage() {
           </Card>
         )}
       </div>
-    </div>
+    </AuthStage>
   );
 }

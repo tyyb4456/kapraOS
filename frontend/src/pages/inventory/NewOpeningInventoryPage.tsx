@@ -313,13 +313,13 @@ export function NewOpeningInventoryPage() {
           className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 transition-colors"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Opening Inventory
+          Back to Opening Stock
         </Link>
       </div>
 
       <PageHeader
-        title="Record Opening Stock"
-        description="The stock already on your shelves when you started using KapraOS. This is not a purchase: there is no supplier and no payable."
+        title="Add Opening Stock"
+        description="Enter what was already on your shelves. For new stock from a supplier, use New Purchase."
       />
 
       {error && (
@@ -330,32 +330,32 @@ export function NewOpeningInventoryPage() {
 
       <Card className="mb-4">
         <CardHeader>
-          <CardTitle className="text-sm font-semibold">Pick Variants</CardTitle>
+          <CardTitle className="text-sm font-semibold">Choose products</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2">
               <Input
-                placeholder="Search by SKU, barcode or product name..."
+                placeholder="Search name, code or barcode"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 leftIcon={<Search className="w-4 h-4" />}
               />
               <div className="mt-3 flex flex-wrap gap-2">
                 {matchingVariants.length === 0 ? (
-                  <p className="text-xs text-zinc-500">No matching variants.</p>
+                  <p className="text-xs text-zinc-500">No products found.</p>
                 ) : (
                   matchingVariants.map((variant) => (
                     <button
                       key={variant.id}
                       type="button"
                       onClick={() => addVariant(variant)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md border border-zinc-200 dark:border-zinc-700 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 min-h-11 text-sm bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 rounded-md border border-zinc-200 dark:border-zinc-700 transition-colors"
                       title={`${variant.product_name} (${variant.sku})`}
                     >
                       <Plus className="w-3 h-3" />
-                      <span className="font-mono">{variant.sku}</span>
-                      <span className="text-zinc-500 max-w-[140px] truncate">{variant.product_name}</span>
+                      <span>{variant.product_name}</span>
+                      <span className="text-zinc-500">{variant.sku}</span>
                     </button>
                   ))
                 )}
@@ -363,8 +363,8 @@ export function NewOpeningInventoryPage() {
             </div>
 
             <div className="clay-panel-soft rounded-xl border border-dashed border-[var(--clay-border-soft)] p-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2">
-                Import from CSV
+              <h4 className="text-xs font-semibold text-zinc-500 mb-2">
+                Or upload a CSV file
               </h4>
               <label className="flex flex-col items-center justify-center gap-2 cursor-pointer rounded-lg border border-dashed border-zinc-300 dark:border-zinc-600 py-4 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 transition-colors">
                 <FileUp className="w-4 h-4 text-zinc-500" />
@@ -380,7 +380,7 @@ export function NewOpeningInventoryPage() {
                   }}
                 />
               </label>
-              <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">
+              <p className="mt-2 text-xs leading-relaxed text-zinc-500">
                 Columns: <span className="font-mono">sku</span> (or{' '}
                 <span className="font-mono">barcode</span>),{' '}
                 <span className="font-mono">quantity</span>,{' '}
@@ -406,18 +406,18 @@ export function NewOpeningInventoryPage() {
       <Card className="mb-4">
         <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="text-sm font-semibold">
-            Opening Lines ({items.length})
+            Your list ({items.length})
           </CardTitle>
           {preview && (
             <Badge variant={preview.valid ? 'success' : 'danger'} size="sm">
-              {preview.valid ? 'Ready to post' : 'Has line errors'}
+              {preview.valid ? 'Ready to save' : 'Fix the errors below'}
             </Badge>
           )}
         </CardHeader>
         <CardContent className="space-y-3">
           {items.length === 0 ? (
             <p className="py-8 text-center text-xs text-zinc-500">
-              No lines yet. Pick variants above or import a CSV file.
+              Choose products above or upload a file.
             </p>
           ) : (
             items.map((item, index) => {
@@ -436,7 +436,7 @@ export function NewOpeningInventoryPage() {
                         {item.sku} · {item.unit}
                       </div>
                       {line && (
-                        <div className="mt-1 text-[11px] text-zinc-500">
+                        <div className="mt-1 text-xs text-zinc-500">
                           In stock now: {String(line.current_quantity)} ·{' '}
                           {line.projected_weighted_average_cost !== null
                             ? `new avg cost ${formatCurrency(Number(line.projected_weighted_average_cost))}`
@@ -445,7 +445,7 @@ export function NewOpeningInventoryPage() {
                       )}
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-300 mb-1">
+                      <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">
                         Quantity
                       </label>
                       <Input
@@ -458,8 +458,8 @@ export function NewOpeningInventoryPage() {
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-300 mb-1">
-                        Unit Cost (PKR)
+                      <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">
+                        Cost price (Rs)
                       </label>
                       <Input
                         type="number"
@@ -471,8 +471,8 @@ export function NewOpeningInventoryPage() {
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-300 mb-1">
-                        Cost Status
+                      <label className="block text-xs font-medium text-zinc-600 dark:text-zinc-300 mb-1">
+                        Cost is
                       </label>
                       <Select
                         value={item.cost_status}
@@ -482,13 +482,13 @@ export function NewOpeningInventoryPage() {
                           })
                         }
                       >
-                        <option value="known">Known (from records)</option>
-                        <option value="estimated">Estimated</option>
+                        <option value="known">Exact</option>
+                        <option value="estimated">A guess</option>
                       </Select>
                     </div>
                     <div className="sm:col-span-2 flex items-center justify-end gap-2">
                       <div className="text-right">
-                        <div className="text-[11px] text-zinc-500">Line value</div>
+                        <div className="text-xs text-zinc-500">Value</div>
                         <div className="font-tabular font-semibold text-sm text-zinc-900 dark:text-zinc-100">
                           {formatCurrency(lineValue(item))}
                         </div>
@@ -505,7 +505,7 @@ export function NewOpeningInventoryPage() {
                   </div>
 
                   {line && line.errors.length > 0 && (
-                    <ul className="mt-2 space-y-0.5 text-[11px] text-rose-600 dark:text-rose-400">
+                    <ul className="mt-2 space-y-0.5 text-xs text-rose-600 dark:text-rose-400">
                       {line.errors.map((message) => (
                         <li key={message} className="flex items-start gap-1">
                           <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />
@@ -515,7 +515,7 @@ export function NewOpeningInventoryPage() {
                     </ul>
                   )}
                   {line && line.errors.length === 0 && line.warnings.length > 0 && (
-                    <ul className="mt-2 space-y-0.5 text-[11px] text-amber-600 dark:text-amber-400">
+                    <ul className="mt-2 space-y-0.5 text-xs text-amber-600 dark:text-amber-400">
                       {line.warnings.map((message) => (
                         <li key={message}>Note: {message}</li>
                       ))}
@@ -547,10 +547,10 @@ export function NewOpeningInventoryPage() {
                   ) : (
                     <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
                   )}
-                  {preview.valid ? 'Batch is valid' : 'Batch has errors'}
+                  {preview.valid ? 'Everything looks right' : 'Some items need fixing'}
                 </span>
                 <span className="text-zinc-500">
-                  {preview.entry_count} line(s) · {preview.estimated_entry_count} estimated
+                  {preview.entry_count} product(s) · {preview.estimated_entry_count} guessed
                 </span>
                 <span className="ml-auto font-tabular font-semibold text-zinc-900 dark:text-zinc-100">
                   Total {formatCurrency(Number(preview.total_value))}
@@ -573,7 +573,7 @@ export function NewOpeningInventoryPage() {
               disabled={previewing || posting || items.length === 0}
               leftIcon={previewing ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
             >
-              {previewing ? 'Checking...' : 'Preview Batch'}
+              {previewing ? 'Checking...' : 'Check list'}
             </Button>
             <Button
               type="button"
@@ -582,7 +582,7 @@ export function NewOpeningInventoryPage() {
               disabled={posting || !preview?.valid}
               leftIcon={posting ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
             >
-              {posting ? 'Posting...' : 'Post Opening Inventory'}
+              {posting ? 'Saving...' : 'Save opening stock'}
             </Button>
           </div>
         </CardContent>

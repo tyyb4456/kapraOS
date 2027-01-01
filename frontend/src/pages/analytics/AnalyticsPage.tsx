@@ -151,15 +151,15 @@ export function AnalyticsPage() {
   // readable in both modes.
   const chartTheme = useMemo(
     () => ({
-      grid: isDark ? '#353c4a' : '#e4e4e7',
-      tick: isDark ? '#a1a1aa' : '#71717a',
-      axisLine: isDark ? '#4b5468' : '#d4d4d8',
-      netProfit: isDark ? '#fafafa' : '#18181b',
-      bar: isDark ? '#e4e4e7' : '#18181b',
-      tooltipBg: isDark ? '#282e38' : '#ffffff',
-      tooltipBorder: isDark ? '#4b5468' : '#e4e4e7',
-      tooltipText: isDark ? '#f4f4f5' : '#18181b',
-      tooltipMuted: isDark ? '#a1a1aa' : '#71717a',
+      grid: isDark ? '#37362f' : '#e5ddcf',
+      tick: isDark ? '#b8af9f' : '#6f685c',
+      axisLine: isDark ? '#524f46' : '#cfc5b3',
+      netProfit: isDark ? '#fafafa' : '#1e1e1c',
+      bar: isDark ? '#e5ddcf' : '#1e1e1c',
+      tooltipBg: isDark ? '#282825' : '#ffffff',
+      tooltipBorder: isDark ? '#524f46' : '#e5ddcf',
+      tooltipText: isDark ? '#f3eee5' : '#1e1e1c',
+      tooltipMuted: isDark ? '#b8af9f' : '#6f685c',
     }),
     [isDark],
   );
@@ -167,13 +167,12 @@ export function AnalyticsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Sales Analytics"
-        description="Revenue, profit and order trends for any window — pick a preset or choose custom dates."
-        breadcrumbs={[{ label: 'Finance', href: '/reports' }, { label: 'Analytics' }]}
+        title="Analytics"
+        description="How your sales and profit are moving."
         actions={
           trend && !loading ? (
             <Badge variant="neutral" size="sm">
-              {trend.granularity === 'day' ? 'Daily' : trend.granularity === 'week' ? 'Weekly' : 'Monthly'} buckets · {trend.buckets.length} points
+              {trend.granularity === 'day' ? 'Daily' : trend.granularity === 'week' ? 'Weekly' : 'Monthly'}
             </Badge>
           ) : undefined
         }
@@ -232,10 +231,10 @@ export function AnalyticsPage() {
       {/* Summary cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { title: 'Total Revenue', value: trend?.total_revenue, hint: 'Ledger sales in window' },
-          { title: 'Gross Profit', value: trend?.total_gross_profit, hint: 'Revenue − COGS' },
-          { title: 'Net Profit', value: trend?.total_net_profit, hint: 'Gross − expenses' },
-          { title: 'Orders', value: trend?.total_sales_count, hint: 'Qualifying sales', money: false },
+          { title: 'Sales', value: trend?.total_revenue, hint: 'In this period' },
+          { title: 'Profit on goods', value: trend?.total_gross_profit, hint: 'Sales minus cost of goods' },
+          { title: 'Final profit', value: trend?.total_net_profit, hint: 'After shop expenses' },
+          { title: 'Bills', value: trend?.total_sales_count, hint: 'Number of sales', money: false },
         ].map((c) => (
           <Card key={c.title}>
             <CardHeader className="p-4 pb-2">
@@ -251,7 +250,7 @@ export function AnalyticsPage() {
                       ? `${c.value ?? 0}`
                       : formatCurrency(c.value ?? 0)}
                   </div>
-                  <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1">{c.hint}</p>
+                  <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1">{c.hint}</p>
                 </>
               )}
             </CardContent>
@@ -262,17 +261,14 @@ export function AnalyticsPage() {
       {/* Revenue & profit chart */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-semibold">Revenue & profit trend</CardTitle>
-          <CardDescription>
-            Ledger-derived revenue, gross profit and net profit per bucket.
-          </CardDescription>
+          <CardTitle className="text-sm font-semibold">Sales and profit</CardTitle>
         </CardHeader>
         <CardContent>
           {loading ? (
             <Skeleton className="h-64 w-full" />
           ) : !hasData ? (
             <p className="text-center text-zinc-500 dark:text-zinc-400 text-xs py-10">
-              No sales in this window yet — record a sale and the trend will appear here.
+              No sales in this period.
             </p>
           ) : (
             <div className="h-64 w-full">
@@ -308,9 +304,9 @@ export function AnalyticsPage() {
                     itemStyle={{ color: chartTheme.tooltipText }}
                   />
                   <Legend wrapperStyle={{ fontSize: 12, color: chartTheme.tick }} />
-                  <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#059669" fill="#059669" fillOpacity={isDark ? 0.22 : 0.14} strokeWidth={2} />
-                  <Area type="monotone" dataKey="gross_profit" name="Gross profit" stroke="#0284c7" fill="#0284c7" fillOpacity={isDark ? 0.18 : 0.1} strokeWidth={2} />
-                  <Area type="monotone" dataKey="net_profit" name="Net profit" stroke={chartTheme.netProfit} fill={chartTheme.netProfit} fillOpacity={isDark ? 0.14 : 0.08} strokeWidth={2} />
+                  <Area type="monotone" dataKey="revenue" name="Sales" stroke="#059669" fill="#059669" fillOpacity={isDark ? 0.22 : 0.14} strokeWidth={2} />
+                  <Area type="monotone" dataKey="gross_profit" name="Profit on goods" stroke="#0284c7" fill="#0284c7" fillOpacity={isDark ? 0.18 : 0.1} strokeWidth={2} />
+                  <Area type="monotone" dataKey="net_profit" name="Final profit" stroke={chartTheme.netProfit} fill={chartTheme.netProfit} fillOpacity={isDark ? 0.14 : 0.08} strokeWidth={2} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -321,15 +317,14 @@ export function AnalyticsPage() {
       {/* Orders chart */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-semibold">Orders per bucket</CardTitle>
-          <CardDescription>Count of qualifying sales in each bucket.</CardDescription>
+          <CardTitle className="text-sm font-semibold">Number of bills</CardTitle>
         </CardHeader>
         <CardContent>
           {loading ? (
             <Skeleton className="h-48 w-full" />
           ) : !hasData ? (
             <p className="text-center text-zinc-500 dark:text-zinc-400 text-xs py-10">
-              No orders in this window.
+              No bills in this period.
             </p>
           ) : (
             <div className="h-48 w-full">
@@ -362,9 +357,9 @@ export function AnalyticsPage() {
                     }}
                     labelStyle={{ color: chartTheme.tooltipText, fontWeight: 600 }}
                     itemStyle={{ color: chartTheme.tooltipText }}
-                    cursor={{ fill: isDark ? '#353c4a' : '#f4f4f5' }}
+                    cursor={{ fill: isDark ? '#37362f' : '#f3eee5' }}
                   />
-                  <Bar dataKey="sales_count" name="Orders" fill={chartTheme.bar} radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="sales_count" name="Bills" fill={chartTheme.bar} radius={[3, 3, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -375,8 +370,8 @@ export function AnalyticsPage() {
       {/* Written breakdown */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-sm font-semibold">Period breakdown</CardTitle>
-          <CardDescription>Same buckets as the charts, latest first.</CardDescription>
+          <CardTitle className="text-sm font-semibold">Details</CardTitle>
+          <CardDescription>Latest first.</CardDescription>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
@@ -393,26 +388,26 @@ export function AnalyticsPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Period</TableHead>
-                    <TableHead align="right">Revenue</TableHead>
-                    <TableHead align="right">COGS</TableHead>
+                    <TableHead align="right">Sales</TableHead>
+                    <TableHead align="right">Cost of goods</TableHead>
                     <TableHead align="right">Expenses</TableHead>
-                    <TableHead align="right">Gross</TableHead>
-                    <TableHead align="right">Net</TableHead>
-                    <TableHead align="right">Orders</TableHead>
+                    <TableHead align="right">Profit on goods</TableHead>
+                    <TableHead align="right">Final profit</TableHead>
+                    <TableHead align="right">Bills</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {tableRows.map((b) => (
                     <TableRow key={b.bucket_start}>
-                      <TableCell>{formatDate(b.bucket_start)}</TableCell>
-                      <TableCell align="right" className="font-tabular">{formatCurrency(b.revenue)}</TableCell>
-                      <TableCell align="right" className="font-tabular">{formatCurrency(b.cogs)}</TableCell>
-                      <TableCell align="right" className="font-tabular">{formatCurrency(b.expenses)}</TableCell>
-                      <TableCell align="right" className="font-tabular text-emerald-700 dark:text-emerald-300">{formatCurrency(b.gross_profit)}</TableCell>
-                      <TableCell align="right" className={`font-tabular font-medium ${b.net_profit >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                      <TableCell className="cell-title font-medium">{formatDate(b.bucket_start)}</TableCell>
+                      <TableCell align="right" label="Sales" className="font-tabular">{formatCurrency(b.revenue)}</TableCell>
+                      <TableCell align="right" label="Cost of goods" className="font-tabular">{formatCurrency(b.cogs)}</TableCell>
+                      <TableCell align="right" label="Expenses" className="font-tabular">{formatCurrency(b.expenses)}</TableCell>
+                      <TableCell align="right" label="Profit on goods" className="font-tabular text-emerald-700 dark:text-emerald-300">{formatCurrency(b.gross_profit)}</TableCell>
+                      <TableCell align="right" label="Final profit" className={`font-tabular font-medium ${b.net_profit >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
                         {formatCurrency(b.net_profit)}
                       </TableCell>
-                      <TableCell align="right" className="font-tabular">{b.sales_count}</TableCell>
+                      <TableCell align="right" label="Bills" className="font-tabular">{b.sales_count}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

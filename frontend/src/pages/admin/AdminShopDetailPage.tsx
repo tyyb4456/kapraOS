@@ -68,11 +68,6 @@ export function AdminShopDetailPage() {
       <PageHeader
         title={data ? data.shop.name : 'Shop Detail'}
         description="Aggregate tenant activity. Individual business records (sales, purchases, khatas) are not exposed to the platform panel."
-        breadcrumbs={[
-          { label: 'Platform', href: '/admin' },
-          { label: 'Shops', href: '/admin/shops' },
-          { label: 'Detail' },
-        ]}
         actions={
           <Link to="/admin/shops">
             <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="w-4 h-4" />}>

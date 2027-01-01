@@ -12,3 +12,6 @@ export * from './Alert.tsx';
 export * from './EmptyState.tsx';
 export * from './DatePicker.tsx';
 export * from './ThemeToggle.tsx';
+export * from './NumberInput.tsx';
+export * from './QuantityInput.tsx';
+export * from './RowMenu.tsx';

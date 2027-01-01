@@ -1,0 +1,181 @@
+/* Depth and glass for the working screens. Loaded after index.css.
+
+   Glass goes on what floats: bars, dialogs and dropdowns.
+   The side menu, tables, forms and bills stay solid, because they are read all day. */
+
+/* The palette: charcoal #1e1e1c, sand #d8cbb3, and electric blue #2f6bff for whatever
+   can be pressed or needs to be seen first. Greys are warmed to sit with the sand. */
+:root {
+  --charcoal: #1e1e1c;
+  --sand: #d8cbb3;
+
+  --color-zinc-50: #faf8f4;
+  --color-zinc-100: #f3eee5;
+  --color-zinc-200: #e5ddcf;
+  --color-zinc-300: #cfc5b3;
+  --color-zinc-400: #a39a8a;
+  --color-zinc-500: #6f685c;
+  --color-zinc-600: #565148;
+  --color-zinc-700: #403d37;
+  --color-zinc-800: #2c2b27;
+  --color-zinc-900: #1e1e1c;
+  --color-zinc-950: #141413;
+
+  --clay-bg: #f0ebe1;
+  --clay-surface-soft: #f8f5ef;
+  --clay-border: #ddd4c3;
+  --clay-border-soft: #e9e2d5;
+  --clay-shadow-sm: 0 1px 2px rgb(30 30 28 / 0.07), 0 5px 12px -6px rgb(30 30 28 / 0.16);
+  --clay-shadow-md: 0 1px 2px rgb(30 30 28 / 0.06), 0 16px 28px -18px rgb(30 30 28 / 0.28);
+  --clay-shadow-lg: 0 2px 4px rgb(30 30 28 / 0.08), 0 34px 60px -22px rgb(30 30 28 / 0.45);
+  --clay-highlight: inset 0 1px 0 #fff;
+
+  --accent: #2f6bff;
+  --accent-hover: #1f59ea;
+  --accent-active: #184bcb;
+  --accent-ink: #1d54dd;
+  --accent-soft: #e8eeff;
+  --accent-border: #b9ccff;
+  --accent-on: #ffffff;
+
+  --glass: rgb(255 255 255 / 0.78);
+  --glass-rim: inset 0 1px 0 #fff, inset 0 0 0 1px rgb(255 255 255 / 0.55);
+  --glass-edge: rgb(30 30 28 / 0.14);
+}
+
+.dark {
+  --color-zinc-950: #1a1a18;
+  --color-zinc-900: #282825;
+  --color-zinc-800: #37362f;
+  --color-zinc-700: #524f46;
+  --color-zinc-600: #6f6b60;
+  --color-zinc-500: #989082;
+  --color-zinc-400: #b8af9f;
+  --clay-bg: #1e1e1c;
+  --clay-surface: #282825;
+  --clay-surface-soft: #222220;
+  --clay-border: rgb(216 203 179 / 0.16);
+  --clay-border-soft: rgb(216 203 179 / 0.1);
+  --clay-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 14px -6px rgb(0 0 0 / 0.45);
+  --clay-shadow-md: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 28px -16px rgb(0 0 0 / 0.6);
+  --clay-shadow-lg: 0 2px 6px rgb(0 0 0 / 0.4), 0 34px 60px -20px rgb(0 0 0 / 0.75);
+  --clay-highlight: inset 0 1px 0 rgb(216 203 179 / 0.08);
+
+  --accent: #2f6bff;
+  --accent-hover: #4a7eff;
+  --accent-active: #1f59ea;
+  --accent-ink: #93b2ff;
+  --accent-soft: rgb(47 107 255 / 0.18);
+  --accent-border: rgb(47 107 255 / 0.5);
+  --accent-on: #ffffff;
+
+  --glass: rgb(40 40 37 / 0.8);
+  --glass-rim: inset 0 1px 0 rgb(216 203 179 / 0.14), inset 0 0 0 1px rgb(216 203 179 / 0.05);
+  --glass-edge: rgb(216 203 179 / 0.18);
+}
+
+.dark :is(.clay-input, .clay-select, .clay-textarea) {
+  background: #1a1a18;
+}
+
+/* ---- Pressable things have an edge that catches light and a base in shade ---- */
+
+.clay-btn {
+  box-shadow: var(--clay-highlight), inset 0 -2px 0 rgb(30 30 28 / 0.06), var(--clay-shadow-sm);
+}
+
+.clay-btn-accent,
+.clay-btn-accent:hover {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1px 2px rgb(30 30 28 / 0.25);
+}
+
+.clay-btn-accent:active {
+  box-shadow: inset 0 2px 4px rgb(0 20 80 / 0.35);
+}
+
+/* ---- Side menu: charcoal in both themes. It carries `.dark` itself, so every
+   colour inside follows the dark steps. ---- */
+
+.clay-sidebar {
+  background: var(--charcoal);
+  border-right-color: var(--clay-border-soft);
+  box-shadow: none;
+  color: #f3eee5;
+}
+
+.clay-nav-active,
+.dark .clay-nav-active {
+  border-color: transparent;
+  background: var(--accent);
+  box-shadow: none;
+  color: var(--accent-on);
+}
+
+/* ---- Everything that floats over a page ---- */
+
+.clay-topbar,
+.clay-menu,
+.bottom-nav {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+}
+
+.clay-topbar {
+  border-bottom-color: var(--glass-edge);
+}
+
+.bottom-nav {
+  border-top-color: var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 -14px 28px -18px rgb(30 30 28 / 0.4);
+}
+
+.dark .bottom-nav {
+  box-shadow: inset 0 1px 0 rgb(216 203 179 / 0.16), 0 -14px 28px -18px rgb(0 0 0 / 0.8);
+}
+
+.clay-menu {
+  border: 1px solid var(--glass-edge);
+  border-radius: 16px;
+  box-shadow: var(--glass-rim), var(--clay-shadow-lg);
+}
+
+.clay-dialog {
+  background: color-mix(in srgb, var(--clay-surface) 88%, transparent);
+  border-color: var(--glass-edge);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  backdrop-filter: blur(26px) saturate(1.6);
+  box-shadow: var(--glass-rim), var(--clay-shadow-lg);
+}
+
+@media (max-width: 1023px) {
+  .app-shell .checkout-bar {
+    background: color-mix(in srgb, var(--clay-surface) 84%, transparent);
+    border-top-color: var(--glass-edge);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    backdrop-filter: blur(18px) saturate(1.6);
+  }
+}
+
+/* ---- Sign in, sign up, invitation ---- */
+
+.auth-stage {
+  display: grid;
+  min-height: 100dvh;
+  align-items: center;
+  background: var(--charcoal);
+  padding: 2rem 1rem;
+}
+
+/* Solid surfaces wherever the glass would cost clarity. */
+@media (prefers-reduced-transparency: reduce) {
+  .clay-topbar,
+  .clay-menu,
+  .bottom-nav,
+  .clay-dialog,
+  .app-shell .checkout-bar {
+    background: var(--clay-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

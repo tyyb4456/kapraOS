@@ -11,6 +11,7 @@ import type { Sale, SaleDetailItem } from '../../types/index.ts';
 interface ReturnLineState {
   sale_item_id: string;
   variant_id: string;
+  name: string;
   quantity: string;
   unit_price: number;
   original_qty: number;
@@ -83,6 +84,7 @@ export function SaleReturnDialog({ sale, onClose, onSuccess }: SaleReturnDialogP
             return {
               sale_item_id: item.id,
               variant_id: item.variant_id,
+              name: item.product_name || '',
               quantity: '',
               unit_price: toNumber(item.unit_price),
               original_qty: original,
@@ -122,19 +124,19 @@ export function SaleReturnDialog({ sale, onClose, onSuccess }: SaleReturnDialogP
       if (!line.quantity.trim()) continue;
       const qty = parseFloat(line.quantity);
       if (isNaN(qty) || qty <= 0) {
-        setError(`Enter a valid quantity greater than 0 for each line you want to return.`);
+        setError(`Enter a quantity above 0 for each item you want to return.`);
         return;
       }
       if (qty - line.remaining_qty > 1e-9) {
         setError(
-          `Return quantity ${qty} exceeds remaining ${line.remaining_qty} for one of the items.`,
+          `Only ${line.remaining_qty} of ${line.name || 'this item'} can be returned.`,
         );
         return;
       }
       payloadLines.push({ sale_item_id: line.sale_item_id, quantity: qty });
     }
     if (payloadLines.length === 0) {
-      setError('Enter at least one return quantity.');
+      setError('Enter how much is being returned.');
       return;
     }
     setSubmitting(true);
@@ -160,8 +162,8 @@ export function SaleReturnDialog({ sale, onClose, onSuccess }: SaleReturnDialogP
     <Dialog
       open={sale !== null}
       onClose={onClose}
-      title={sale ? `Customer Return — ${sale.invoice_number || sale.id.slice(0, 8)}` : 'Customer Return'}
-      description="Select items and quantities the customer is handing back. Prices come from the original bill — the backend calculates the refund, Khata reduction and stock put-back."
+      title={sale ? `Return items: ${sale.invoice_number || 'bill'}` : 'Return items'}
+      description="Enter how much of each item the customer is giving back."
       maxWidth="lg"
       footer={
         <>
@@ -182,27 +184,24 @@ export function SaleReturnDialog({ sale, onClose, onSuccess }: SaleReturnDialogP
       }
     >
       {loading ? (
-        <p className="text-xs text-zinc-500">Loading bill lines and already-returned quantities…</p>
+        <p className="text-xs text-zinc-500">Loading the bill...</p>
       ) : result ? (
         <div className="space-y-2 text-sm">
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-emerald-800">
-            Return saved. Stock is back on hand and the Khata / ledger are updated.
+            Return saved. The items are back in stock.
           </div>
           <div className="flex justify-between text-zinc-700">
-            <span>Total refund value</span>
+            <span>Total returned</span>
             <span className="font-tabular font-semibold">{formatCurrency(result.total)}</span>
           </div>
           <div className="flex justify-between text-zinc-700">
-            <span>Khata reduction (AR)</span>
+            <span>Taken off khata</span>
             <span className="font-tabular">{formatCurrency(result.ar)}</span>
           </div>
           <div className="flex justify-between text-zinc-700">
-            <span>Cash handed back</span>
+            <span>Give back in cash</span>
             <span className="font-tabular">{formatCurrency(result.cash)}</span>
           </div>
-          <p className="text-[11px] text-zinc-500">
-            Cash refunds are ledger-only. No payment rows are created or edited.
-          </p>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -213,12 +212,11 @@ export function SaleReturnDialog({ sale, onClose, onSuccess }: SaleReturnDialogP
           )}
           {returnsLoadFailed && (
             <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-xs text-rose-700">
-              Could not load return history — returnable quantities cannot be
-              verified. Close and reopen to retry.
+              Could not check earlier returns on this bill. Close this and open it again.
             </div>
           )}
           {lines.length === 0 ? (
-            <p className="text-xs text-zinc-500">No bill lines found for this sale.</p>
+            <p className="text-xs text-zinc-500">This bill has no items.</p>
           ) : (
             <div className="space-y-2">
               {lines.map((line, idx) => (
@@ -228,10 +226,10 @@ export function SaleReturnDialog({ sale, onClose, onSuccess }: SaleReturnDialogP
                 >
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-medium text-zinc-900 truncate">
-                      Line {idx + 1} · {formatCurrency(line.unit_price)} / unit
+                      {line.name || `Item ${idx + 1}`} · {formatCurrency(line.unit_price)}
                     </div>
-                    <div className="text-[11px] text-zinc-500">
-                      Billed {line.original_qty} · Returnable {line.remaining_qty}
+                    <div className="text-xs text-zinc-500">
+                      Bought {line.original_qty}, can return {line.remaining_qty}
                     </div>
                   </div>
                   <div className="w-28">
@@ -255,17 +253,17 @@ export function SaleReturnDialog({ sale, onClose, onSuccess }: SaleReturnDialogP
             </div>
           )}
           <div className="flex justify-between text-xs text-zinc-600">
-            <span>Estimated refund (qty × bill price, before bill-discount split)</span>
+            <span>Refund before any bill discount</span>
             <span className="font-tabular font-semibold">{formatCurrency(estimatedTotal)}</span>
           </div>
           <Input
-            label="Notes (optional)"
+            label="Note (optional)"
             placeholder="e.g. 2m black lawn, suit returned"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
-          <p className="text-[11px] text-zinc-500">
-            Fully-returned bills stay in history. Bills with returns can no longer be edited or voided.
+          <p className="text-xs text-zinc-500">
+            After a return, this bill can no longer be edited or deleted.
           </p>
         </form>
       )}

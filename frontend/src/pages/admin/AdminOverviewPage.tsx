@@ -44,7 +44,7 @@ function StatCard({
   return (
     <Card>
       <CardContent className="p-4 flex items-start gap-3">
-        <div className="clay-icon-tile w-9 h-9 shrink-0 bg-[var(--accent-soft)] text-[var(--accent-ink)] dark:text-[var(--accent)]">
+        <div className="clay-icon-tile w-9 h-9 shrink-0 bg-[var(--accent-soft)] text-[var(--accent-ink)]">
           {icon}
         </div>
         <div className="min-w-0">
@@ -151,7 +151,6 @@ export function AdminOverviewPage() {
       <PageHeader
         title="Platform Overview"
         description="Platform-wide KPIs across every shop on KapraOS. No shop-level business records are shown here."
-        breadcrumbs={[{ label: 'Platform' }, { label: 'Overview' }]}
         actions={
           <Badge variant="neutral" size="sm">
             <ShieldCheck className="w-3.5 h-3.5" />

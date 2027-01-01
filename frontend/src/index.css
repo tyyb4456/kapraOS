@@ -11,9 +11,9 @@
   --color-clay-primary-hover: var(--accent-hover);
   --color-clay-primary-active: var(--accent-active);
   --color-clay-primary-soft: var(--accent-soft);
-  --shadow-clay-sm: 0 1px 2px rgb(28 30 70 / 0.05), 0 4px 12px -4px rgb(90 95 165 / 0.12);
-  --shadow-clay-md: 0 1px 2px rgb(28 30 70 / 0.05), 0 12px 28px -12px rgb(90 95 165 / 0.18);
-  --shadow-clay-lg: 0 2px 4px rgb(28 30 70 / 0.06), 0 20px 44px -16px rgb(90 95 165 / 0.22);
+  --shadow-clay-sm: 0 1px 2px rgb(30 30 28 / 0.05), 0 4px 12px -4px rgb(70 62 48 / 0.12);
+  --shadow-clay-md: 0 1px 2px rgb(30 30 28 / 0.05), 0 12px 28px -12px rgb(70 62 48 / 0.18);
+  --shadow-clay-lg: 0 2px 4px rgb(30 30 28 / 0.06), 0 20px 44px -16px rgb(70 62 48 / 0.22);
 }
 
 :root {
@@ -33,20 +33,19 @@
   --clay-primary-soft: var(--accent-soft);
   --clay-primary-border: var(--accent-border);
   --clay-shadow-sm:
-    0 1px 2px rgb(28 30 70 / 0.05),
-    0 4px 12px -4px rgb(90 95 165 / 0.12);
+    0 1px 2px rgb(30 30 28 / 0.05),
+    0 4px 12px -4px rgb(70 62 48 / 0.12);
   --clay-shadow-md:
-    0 1px 2px rgb(28 30 70 / 0.05),
-    0 12px 28px -12px rgb(90 95 165 / 0.18);
+    0 1px 2px rgb(30 30 28 / 0.05),
+    0 12px 28px -12px rgb(70 62 48 / 0.18);
   --clay-shadow-lg:
-    0 2px 4px rgb(28 30 70 / 0.06),
-    0 20px 44px -16px rgb(90 95 165 / 0.22);
+    0 2px 4px rgb(30 30 28 / 0.06),
+    0 20px 44px -16px rgb(70 62 48 / 0.22);
   --clay-highlight: inset 0 1px 0 rgb(255 255 255 / 0.9);
-  --clay-input-inset: inset 0 1.5px 3px rgb(28 30 70 / 0.06);
+  --clay-input-inset: inset 0 1.5px 3px rgb(30 30 28 / 0.06);
   --clay-focus-ring: color-mix(in srgb, var(--accent) 35%, transparent);
 
-  /* Warm accent — muted marigold, picked from the red-ochre hero photo.
-     Solid fills only: no gradients, no glow. */
+  /* Base values. The live palette is set in glass.css, which loads after this. */
   --accent: #d99a2b;
   --accent-hover: #c88a23;
   --accent-active: #b57a1c;
@@ -75,7 +74,7 @@
   --color-zinc-950: #1e222b;
   --color-zinc-900: #282e38;
   --color-zinc-800: #353c4a;
-  --color-zinc-700: #4b5468;
+  --color-zinc-700: #504e47;
 
   /* Claymorphism tokens — dark (same shapes, adapted depth) */
   --clay-bg: #1e222b;
@@ -128,7 +127,7 @@ body,
 body {
   font-family: var(--font-sans);
   background-color: var(--clay-bg);
-  color: #0f172a;
+  color: #1e1e1c;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -157,26 +156,26 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #c3c9da;
+  background: #c4baa7;
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #a5adc7;
+  background: #a3977f;
   background-clip: content-box;
   border: 2px solid transparent;
 }
 
 .dark ::-webkit-scrollbar-thumb {
-  background: #4b5468;
+  background: #504e47;
   background-clip: content-box;
   border: 2px solid transparent;
 }
 
 .dark ::-webkit-scrollbar-thumb:hover {
-  background: #5b6579;
+  background: #68655c;
   background-clip: content-box;
   border: 2px solid transparent;
 }
@@ -220,7 +219,7 @@ body {
 
 .clay-tile:active {
   transform: translateY(1px);
-  box-shadow: var(--clay-input-inset), 0 2px 8px -4px rgb(90 95 165 / 0.12);
+  box-shadow: var(--clay-input-inset), 0 2px 8px -4px rgb(70 62 48 / 0.12);
 }
 
 /* Icon inside a soft clay container */
@@ -250,10 +249,10 @@ body {
 
 .clay-btn:active {
   transform: translateY(1px);
-  box-shadow: var(--clay-input-inset), 0 2px 8px -4px rgb(90 95 165 / 0.14);
+  box-shadow: var(--clay-input-inset), 0 2px 8px -4px rgb(70 62 48 / 0.14);
 }
 
-/* Warm accent CTA — solid marigold clay. Dark text keeps AA contrast. */
+/* The main action on a screen. */
 .clay-btn-accent {
   background-color: var(--accent);
   color: var(--accent-on);
@@ -341,7 +340,109 @@ body {
   border: 1px solid var(--clay-border-soft);
   border-radius: 20px;
   box-shadow: var(--clay-highlight), var(--clay-shadow-md);
-  overflow: hidden;
+  overflow-x: auto;
+}
+
+/* A table inside a card uses the card's own frame. */
+.clay-card .clay-table-wrap {
+  border: 0;
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shop app shell: larger text than the marketing and admin pages      */
+/* ------------------------------------------------------------------ */
+
+.app-shell {
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --bottom-nav-height: calc(4rem + env(safe-area-inset-bottom));
+}
+
+.bottom-nav {
+  height: var(--bottom-nav-height);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+@media (max-width: 1023px) {
+  .app-shell > main {
+    padding-bottom: var(--bottom-nav-height);
+  }
+
+  .app-shell .checkout-bar {
+    position: fixed;
+    inset: auto 0 var(--bottom-nav-height);
+    z-index: 20;
+    padding: 0.75rem 1rem;
+    background: var(--clay-surface);
+    border-top: 1px solid var(--clay-border);
+    box-shadow: 0 -8px 24px -12px rgb(30 30 28 / 0.25);
+  }
+
+  .app-shell .has-checkout-bar {
+    padding-bottom: 10rem;
+  }
+
+  td.cell-desktop,
+  th.cell-desktop {
+    display: none;
+  }
+}
+
+/* Phones: a wide table cannot fit, so each row reads as a small card. */
+@media screen and (max-width: 639px) {
+  .app-shell .stack-table,
+  .app-shell .stack-table tbody {
+    display: block;
+  }
+
+  .app-shell .stack-table thead {
+    display: none;
+  }
+
+  .app-shell .stack-table tr {
+    position: relative;
+    display: block;
+    padding: 0.75rem 1rem;
+  }
+
+  .app-shell .stack-table td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.2rem 0;
+    text-align: right;
+  }
+
+  .app-shell .stack-table td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  .app-shell .stack-table td.cell-title,
+  .app-shell .stack-table td[colspan] {
+    display: block;
+    text-align: left;
+  }
+
+  .app-shell .stack-table td.cell-title {
+    padding-right: 3rem;
+  }
+
+  .app-shell .stack-table td.cell-menu {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.5rem;
+    padding: 0;
+  }
+
+  .app-shell .stack-table td.cell-desktop,
+  .app-shell .stack-table td:empty {
+    display: none;
+  }
 }
 
 .clay-table-head {
@@ -359,7 +460,7 @@ body {
 /* Badges / status pills — soft rounded depth, muted semantics preserved */
 .clay-badge {
   border-radius: 999px;
-  box-shadow: var(--clay-highlight), 0 2px 6px -2px rgb(90 95 165 / 0.14);
+  box-shadow: var(--clay-highlight), 0 2px 6px -2px rgb(70 62 48 / 0.14);
 }
 
 .dark .clay-badge {
@@ -392,7 +493,7 @@ body {
 .clay-sidebar {
   background: var(--clay-surface);
   border-right: 1px solid var(--clay-border-soft);
-  box-shadow: var(--clay-highlight), 8px 0 24px -16px rgb(90 95 165 / 0.18);
+  box-shadow: var(--clay-highlight), 8px 0 24px -16px rgb(70 62 48 / 0.18);
 }
 
 .dark .clay-sidebar {
@@ -413,10 +514,6 @@ body {
   box-shadow: var(--clay-highlight), var(--clay-shadow-sm);
 }
 
-.dark .clay-nav-active {
-  color: var(--accent);
-}
-
 /* Soft pastel icon chips keep depth without going toy-like */
 .clay-chip-accent {
   border: 1px solid var(--clay-border-soft);
@@ -433,7 +530,7 @@ body {
    small pastel icon squares + quick-action tiles inherit clay depth
    without changing layout or density. */
 :where(.bg-emerald-50, .bg-sky-50, .bg-amber-50, .bg-rose-50, .bg-zinc-100) {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 2px 8px -3px rgb(90 95 165 / 0.14);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.65), 0 2px 8px -3px rgb(70 62 48 / 0.14);
 }
 
 .dark :where(.bg-emerald-50, .bg-sky-50, .bg-amber-50, .bg-rose-50, .bg-zinc-100) {

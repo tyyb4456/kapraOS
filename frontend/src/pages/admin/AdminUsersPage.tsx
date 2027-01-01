@@ -84,10 +84,6 @@ export function AdminUsersPage() {
       <PageHeader
         title="Platform Users"
         description="Every registered user across all shops. Each user belongs to exactly one shop."
-        breadcrumbs={[
-          { label: 'Platform', href: '/admin' },
-          { label: 'Users' },
-        ]}
       />
 
       <Card>
@@ -175,7 +171,7 @@ export function AdminUsersPage() {
                     {user.shop_id && user.shop_name ? (
                       <Link
                         to={`/admin/shops/${user.shop_id}`}
-                        className="text-xs text-[var(--accent-ink)] dark:text-[var(--accent)] hover:underline"
+                        className="text-xs text-[var(--accent-ink)] hover:underline"
                       >
                         {user.shop_name}
                       </Link>

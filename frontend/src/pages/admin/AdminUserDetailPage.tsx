@@ -64,11 +64,6 @@ export function AdminUserDetailPage() {
       <PageHeader
         title={data ? data.user.name : 'User Detail'}
         description="Platform view of one user and their shop relationship."
-        breadcrumbs={[
-          { label: 'Platform', href: '/admin' },
-          { label: 'Users', href: '/admin/users' },
-          { label: 'Detail' },
-        ]}
         actions={
           <Link to="/admin/users">
             <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="w-4 h-4" />}>
@@ -143,7 +138,7 @@ export function AdminUserDetailPage() {
                   <DetailRow label="Shop Name">
                     <Link
                       to={`/admin/shops/${data.shop.id}`}
-                      className="text-[var(--accent-ink)] dark:text-[var(--accent)] hover:underline inline-flex items-center gap-1.5"
+                      className="text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1.5"
                     >
                       <Store className="w-3.5 h-3.5" />
                       {data.shop.name}

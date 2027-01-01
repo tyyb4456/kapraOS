@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AdminSidebar } from './AdminSidebar.tsx';
+import { LoadingState } from './LoadingState.tsx';
 import { TopHeader } from './TopHeader.tsx';
 import { adminRouteTitleMap, resolvePageTitle } from './pageTitles.ts';
 
@@ -30,7 +31,9 @@ export function AdminLayout() {
         />
 
         <main className="flex-1 overflow-y-auto">
-          <Outlet />
+          <Suspense fallback={<LoadingState message="Loading..." />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

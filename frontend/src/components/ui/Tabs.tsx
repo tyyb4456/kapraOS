@@ -35,7 +35,7 @@ export function Tabs({ defaultValue, value, onValueChange, children, className =
 
 export function TabList({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={`clay-tab-track h-9 inline-flex items-center text-zinc-500 dark:text-zinc-400 ${className}`}>
+    <div className={`clay-tab-track inline-flex items-center text-zinc-500 dark:text-zinc-400 ${className}`}>
       {children}
     </div>
   );
@@ -59,8 +59,8 @@ export function TabTrigger({
     <button
       type="button"
       onClick={() => context.setActiveTab(value)}
-      className={`inline-flex items-center justify-center whitespace-nowrap rounded-xl px-3 py-1 text-xs font-medium transition-all cursor-pointer ${
-        isActive ? 'clay-tab-active text-[var(--accent-ink)] dark:text-[var(--accent)]' : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+      className={`inline-flex items-center justify-center whitespace-nowrap rounded-xl px-4 py-2 text-sm font-medium transition-all cursor-pointer ${
+        isActive ? 'clay-tab-active text-[var(--accent-ink)]' : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
       } ${className}`}
     >
       {children}

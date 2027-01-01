@@ -69,7 +69,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }: Dat
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="clay-input w-full h-9 px-3 text-sm flex items-center gap-2 text-left text-zinc-900 dark:text-zinc-100 transition-shadow focus:outline-none"
+        className="clay-input w-full h-11 px-3 text-sm flex items-center gap-2 text-left text-zinc-900 dark:text-zinc-100 transition-shadow focus:outline-none"
       >
         <Calendar className="w-4 h-4 text-zinc-400 shrink-0" />
         <span className={display ? '' : 'text-zinc-400 dark:text-zinc-500'}>
@@ -99,7 +99,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }: Dat
 
           <div className="grid grid-cols-7 gap-0.5 text-center">
             {WEEKDAYS.map((d) => (
-              <div key={d} className="text-[11px] font-medium text-zinc-400 py-1">
+              <div key={d} className="text-xs font-medium text-zinc-400 py-1">
                 {d}
               </div>
             ))}
@@ -120,7 +120,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }: Dat
                     selected
                       ? 'bg-[var(--accent)] text-[var(--accent-on)] font-semibold'
                       : isToday
-                        ? 'border border-[var(--accent)] text-[var(--accent-ink)] dark:text-[var(--accent)] font-semibold'
+                        ? 'border border-[var(--accent)] text-[var(--accent-ink)] font-semibold'
                         : current
                           ? 'text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                           : 'text-zinc-300 dark:text-zinc-600 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'
@@ -150,7 +150,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date' }: Dat
                 setView(new Date());
                 setOpen(false);
               }}
-              className="text-xs font-medium text-[var(--accent-ink)] dark:text-[var(--accent)]"
+              className="text-xs font-medium text-[var(--accent-ink)]"
             >
               Today
             </button>

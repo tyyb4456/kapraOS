@@ -1,30 +1,34 @@
 import { useState, useEffect } from 'react';
-import { Trash2, CheckCircle2, ArrowLeft, Plus, AlertCircle, Loader2, Search } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import {
-  PageContainer,
-  PageHeader,
-} from '../../components/layout/index.ts';
+import { Trash2, AlertCircle, ShoppingCart } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
   Button,
-  Input,
   Select,
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
-  Badge,
   Dialog,
+  NumberInput,
+  QuantityInput,
 } from '../../components/ui/index.ts';
+import { ProductSearch } from '../../components/products/ProductSearch.tsx';
+import { flattenVariants, type VariantWithProduct } from '../../components/products/variants.ts';
 import { formatCurrency, roundMoney, roundQuantity } from '../../lib/formatters.ts';
 import { createSale, type CreateSaleRequest } from '../../lib/api/sales.ts';
 import { getProducts } from '../../lib/api/products.ts';
 import { getCustomers } from '../../lib/api/customers.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { usePrintReceipt } from '../../components/sales/usePrintReceipt.tsx';
-import type { ProductVariant, Customer, PaymentMethod, Sale } from '../../types/index.ts';
+import type { Customer, PaymentMethod, Sale } from '../../types/index.ts';
 
 type SettlementOption = PaymentMethod | 'khata';
+
+const OTHER_METHODS: Array<{ value: PaymentMethod; label: string }> = [
+  { value: 'jazzcash', label: 'JazzCash' },
+  { value: 'easypaisa', label: 'Easypaisa' },
+  { value: 'bank', label: 'Bank' },
+  { value: 'card', label: 'Card' },
+];
 
 interface SaleItem {
   id: string;
@@ -37,22 +41,16 @@ interface SaleItem {
   discount: number;
 }
 
-interface VariantWithProduct extends ProductVariant {
-  product_name: string;
-  unit: string;
-}
-
 export function NewSalePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [paymentMethod, setPaymentMethod] = useState<SettlementOption>('cash');
-  // Blank means the bill is paid in full.
-  const [amountReceived, setAmountReceived] = useState('');
+  // null means the bill is paid in full.
+  const [amountReceived, setAmountReceived] = useState<number | null>(null);
   const [customerId, setCustomerId] = useState<string>('walk_in');
-  const [customerPhone, setCustomerPhone] = useState('');
   const [items, setItems] = useState<SaleItem[]>([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showProductPicker, setShowProductPicker] = useState(false);
+  const [discountOpen, setDiscountOpen] = useState<string[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(true);
   const [variants, setVariants] = useState<VariantWithProduct[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -61,22 +59,10 @@ export function NewSalePage() {
   const { printReceipt, printingId, error: printError, receipt } = usePrintReceipt();
 
   useEffect(() => {
-    const loadProducts = async () => {
-      try {
-        const data = await getProducts();
-        const allVariants: VariantWithProduct[] = data.flatMap(product =>
-          (product.variants || []).map(v => ({
-            ...v,
-            product_name: product.name,
-            unit: product.unit,
-          }))
-        );
-        setVariants(allVariants);
-      } catch (err) {
-        console.error('Failed to load products:', err);
-      }
-    };
-    loadProducts();
+    getProducts()
+      .then((products) => setVariants(flattenVariants(products)))
+      .catch(() => setError('Could not load products. Check the internet and reopen this page.'))
+      .finally(() => setLoadingProducts(false));
   }, []);
 
   // Runs again after each sale, because a khata sale changes the balances.
@@ -90,9 +76,9 @@ export function NewSalePage() {
     setCompleted(null);
     setItems([]);
     setCustomerId('walk_in');
-    setCustomerPhone('');
     setPaymentMethod('cash');
-    setAmountReceived('');
+    setAmountReceived(null);
+    setDiscountOpen([]);
     setError(null);
   };
 
@@ -113,9 +99,9 @@ export function NewSalePage() {
   const paidNow =
     paymentMethod === 'khata'
       ? 0
-      : amountReceived.trim() === ''
+      : amountReceived === null
       ? netTotal
-      : roundMoney(Number(amountReceived));
+      : roundMoney(amountReceived);
   const dueOnKhata = roundMoney(netTotal - paidNow);
 
   // A limit of 0 or none means the shop has not set one for this customer.
@@ -139,7 +125,7 @@ export function NewSalePage() {
         {
           id: crypto.randomUUID(),
           variant_id: variant.id,
-          product_name: variant.product_name || 'Unknown Product',
+          product_name: variant.product_name,
           sku: variant.sku,
           unit: variant.unit || 'meters',
           quantity: 1,
@@ -148,24 +134,11 @@ export function NewSalePage() {
         },
       ]);
     }
-    setShowProductPicker(false);
-    setSearchQuery('');
+    setError(null);
   };
 
-  const handleUpdateQuantity = (itemId: string, quantity: number) => {
-    if (quantity <= 0) {
-      setItems(items.filter(i => i.id !== itemId));
-    } else {
-      setItems(items.map(i => (i.id === itemId ? { ...i, quantity } : i)));
-    }
-  };
-
-  const handleUpdatePrice = (itemId: string, unit_price: number) => {
-    setItems(items.map(i => (i.id === itemId ? { ...i, unit_price } : i)));
-  };
-
-  const handleUpdateDiscount = (itemId: string, discount: number) => {
-    setItems(items.map(i => (i.id === itemId ? { ...i, discount } : i)));
+  const updateItem = (itemId: string, change: Partial<SaleItem>) => {
+    setItems(items.map(i => (i.id === itemId ? { ...i, ...change } : i)));
   };
 
   const handleRemoveItem = (itemId: string) => {
@@ -175,7 +148,17 @@ export function NewSalePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0) {
-      setError('Please add at least one item to the sale');
+      setError('Add at least one product first.');
+      return;
+    }
+    const incomplete = items.find(item => item.quantity <= 0);
+    if (incomplete) {
+      setError(`Enter the quantity of ${incomplete.product_name}.`);
+      return;
+    }
+    const overDiscounted = items.find(item => lineTotal(item) < 0);
+    if (overDiscounted) {
+      setError(`The discount on ${overDiscounted.product_name} is more than its price.`);
       return;
     }
     if (!user?.shopId) {
@@ -190,9 +173,7 @@ export function NewSalePage() {
 
     if (dueOnKhata > 0 && (customerId === 'walk_in' || !customerId)) {
       setError(
-        paymentMethod === 'khata'
-          ? 'Please select a customer account to sell on Customer Khata (credit).'
-          : `Please select a customer account: ${formatCurrency(dueOnKhata)} of this bill is unpaid and goes on Khata.`,
+        `Choose a customer first: ${formatCurrency(dueOnKhata)} of this bill is unpaid and goes on khata.`,
       );
       return;
     }
@@ -230,424 +211,259 @@ export function NewSalePage() {
     }
   };
 
-  const filteredProducts = variants
-    .filter(p => p.is_active !== false)
-    .filter(p =>
-      (p.sku || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.product_name || '').toLowerCase().includes(searchQuery.toLowerCase())
-    );
+  const isOther = OTHER_METHODS.some(m => m.value === paymentMethod);
+  const paymentLabel =
+    paymentMethod === 'khata'
+      ? 'On khata'
+      : paymentMethod === 'cash'
+      ? 'Cash'
+      : OTHER_METHODS.find(m => m.value === paymentMethod)?.label;
+
+  const choiceClass = (selected: boolean) =>
+    `h-12 rounded-xl border text-sm font-semibold cursor-pointer ${
+      selected
+        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+        : 'border-[var(--clay-border)] text-zinc-700 dark:text-zinc-200 hover:bg-[var(--clay-surface-soft)]'
+    }`;
 
   return (
-    <PageContainer maxWidth="full">
+    <PageContainer maxWidth="full" className="has-checkout-bar">
+      <PageHeader title="New Sale" />
+
       <form onSubmit={handleSubmit}>
-        <div className="flex items-center gap-2 mb-2">
-          <Link
-            to="/sales"
-            className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Sales History
-          </Link>
-        </div>
-
-        <PageHeader
-          title="POS — New Fabric Counter Sale"
-          description="Select cloth rolls, enter cut meters or piece count, and issue customer bill."
-        />
-
-        {error && (
-          <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md flex items-center gap-2 text-sm text-rose-700">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            {error}
-          </div>
-        )}
-
-        {/* POS Two Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left 2 Cols: Item Picker and Sale Cart */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-6 items-start">
           <div className="lg:col-span-2 space-y-4">
-            {/* Customer & Price Mode Selector */}
             <Card>
               <CardContent className="p-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-700 mb-1">Customer Account</label>
-                    <Select value={customerId} onChange={e => setCustomerId(e.target.value)}>
-                      <option value="walk_in">Walk-in Customer (Cash)</option>
-                      {customers.map(c => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}{c.phone ? ` (${c.phone})` : ''}{c.current_balance > 0 ? ` — Balance: ${formatCurrency(c.current_balance)}` : ''}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-700 mb-1">Customer Phone (Optional)</label>
-                    <Input
-                      placeholder="0300-1234567"
-                      value={customerPhone}
-                      onChange={e => setCustomerPhone(e.target.value)}
-                    />
-                  </div>
-                  <div className="flex items-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowProductPicker(true)}
-                      leftIcon={<Plus className="w-3.5 h-3.5" />}
-                    >
-                      Add Item
-                    </Button>
-                  </div>
-                </div>
+                <ProductSearch
+                  hasItems={items.length > 0}
+                  variants={variants}
+                  loading={loadingProducts}
+                  onPick={handleAddItem}
+                  price={v => Number(v.selling_price) || 0}
+                />
               </CardContent>
             </Card>
 
-            {/* Cart Table Shell */}
             <Card>
-              <CardHeader className="p-4 pb-2 border-b border-zinc-100 flex flex-row items-center justify-between">
-                <CardTitle className="text-xs font-semibold uppercase text-zinc-500 tracking-wider">
-                  Sale Items & Fabric Cuts
-                </CardTitle>
-                <Badge variant="neutral" size="sm">
-                  {items.length} Item{items.length !== 1 ? 's' : ''}
-                </Badge>
-              </CardHeader>
               <CardContent className="p-0">
                 {items.length === 0 ? (
-                  <div className="p-8 text-center text-zinc-500">
-                    <p className="text-sm">No items added yet</p>
-                    <p className="text-xs text-zinc-400 mt-1">Click "Add Item" to start building the sale</p>
+                  <div className="p-8 text-center text-sm text-zinc-500">
+                    <ShoppingCart className="w-6 h-6 mx-auto mb-2" />
+                    Tap a product to add it to the bill
                   </div>
                 ) : (
-                  <div className="divide-y divide-zinc-100 text-xs">
-                    {/* Column headers — so shopkeeper knows what each value is */}
-                    <div className="hidden sm:flex items-center gap-3 px-4 pt-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-zinc-500">
-                      <div className="flex-1 min-w-0">Item</div>
-                      <div className="w-24 text-center">Quantity</div>
-                      <div className="w-28 text-center">Price (Rs)</div>
-                      <div className="w-24 text-center">Discount (Rs)</div>
-                      <div className="w-24 text-right">Total</div>
-                      <div className="w-7" />
-                    </div>
+                  <ul className="divide-y divide-[var(--clay-border)]">
                     {items.map((item) => (
-                      <div key={item.id} className="p-4 flex items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0 pt-5">
-                          <h4 className="font-semibold text-zinc-900 truncate">
-                            {item.product_name}
-                          </h4>
-                          <p className="text-[11px] text-zinc-500 font-mono">
-                            {item.sku} • {item.unit}
-                          </p>
-                        </div>
-                        <div className="flex items-start gap-2 sm:gap-3">
-                          <div className="flex flex-col gap-1 w-20 sm:w-24">
-                            <label className="text-[11px] font-medium text-zinc-600 text-center leading-none">
-                              Qty
-                              <span className="block font-normal text-zinc-400">
-                                {item.unit || 'qty'}
-                              </span>
-                            </label>
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              value={item.quantity}
-                              onChange={e => handleUpdateQuantity(item.id, parseFloat(e.target.value) || 0)}
-                              className="w-full text-center text-xs"
-                              placeholder="Qty"
-                              aria-label={`Quantity in ${item.unit || 'units'}`}
-                            />
+                      <li key={item.id} className="p-4 space-y-3">
+                        <div className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold break-words">{item.product_name}</div>
+                            <div className="text-xs text-zinc-500">{item.sku}</div>
                           </div>
-                          <div className="flex flex-col gap-1 w-24 sm:w-28">
-                            <label className="text-[11px] font-medium text-zinc-600 text-center leading-none">
-                              Price
-                              <span className="block font-normal text-zinc-400">Rs</span>
-                            </label>
-                            <Input
-                              type="number"
-                              step="1"
-                              min="0"
-                              value={item.unit_price}
-                              onChange={e => handleUpdatePrice(item.id, parseFloat(e.target.value) || 0)}
-                              className="w-full text-center text-xs"
-                              placeholder="Price"
-                              aria-label="Unit price in Rs"
-                            />
-                          </div>
-                          <div className="flex flex-col gap-1 w-20 sm:w-24">
-                            <label className="text-[11px] font-medium text-zinc-600 text-center leading-none">
-                              Discount
-                              <span className="block font-normal text-zinc-400">Rs</span>
-                            </label>
-                            <Input
-                              type="number"
-                              step="1"
-                              min="0"
-                              value={item.discount}
-                              onChange={e => handleUpdateDiscount(item.id, parseFloat(e.target.value) || 0)}
-                              className="w-full text-center text-xs"
-                              placeholder="Disc."
-                              aria-label="Discount in Rs"
-                            />
-                          </div>
-                        </div>
-                        <div className="flex items-start gap-1 pt-5">
-                          <div className="text-right font-semibold text-zinc-900 font-tabular w-20 sm:w-24">
-                            <span className="block sm:hidden text-[10px] font-normal text-zinc-400 uppercase">Total</span>
+                          <div className="font-tabular text-base font-bold whitespace-nowrap">
                             {formatCurrency(lineTotal(item))}
                           </div>
                           <button
                             type="button"
                             onClick={() => handleRemoveItem(item.id)}
-                            className="text-zinc-400 hover:text-rose-600 p-1 rounded"
-                            title="Remove item"
+                            className="flex items-center justify-center w-10 h-10 -my-2 -mr-2 rounded-xl text-zinc-500 hover:text-rose-600 cursor-pointer"
+                            aria-label={`Remove ${item.product_name}`}
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
-                      </div>
+                        <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+                          <div>
+                            <div className="mb-1 text-xs text-zinc-500">Quantity ({item.unit})</div>
+                            <QuantityInput
+                              value={item.quantity}
+                              unit={item.unit}
+                              onChange={quantity => updateItem(item.id, { quantity })}
+                            />
+                          </div>
+                          <div className="w-28">
+                            <div className="mb-1 text-xs text-zinc-500">Price (Rs)</div>
+                            <NumberInput
+                              value={item.unit_price}
+                              onChange={unit_price => updateItem(item.id, { unit_price })}
+                              aria-label="Price in Rs"
+                            />
+                          </div>
+                          {item.discount > 0 || discountOpen.includes(item.id) ? (
+                            <div className="w-28">
+                              <div className="mb-1 text-xs text-zinc-500">Discount (Rs)</div>
+                              <NumberInput
+                                value={item.discount}
+                                onChange={discount => updateItem(item.id, { discount })}
+                                aria-label="Discount in Rs"
+                              />
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setDiscountOpen([...discountOpen, item.id])}
+                              className="h-11 text-sm font-medium text-[var(--accent-ink)] hover:underline cursor-pointer"
+                            >
+                              Add discount
+                            </button>
+                          )}
+                        </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
               </CardContent>
             </Card>
+          </div>
 
-            {/* Product Picker Modal */}
-            {showProductPicker && (
-              <div className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-                <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg shadow-xl max-w-2xl w-full max-h-[70vh] flex flex-col">
-                  <CardHeader className="p-4 border-b border-zinc-100 flex items-center justify-between">
-                    <CardTitle className="text-sm font-semibold text-zinc-900">Select Product</CardTitle>
-                    <button
-                      type="button"
-                      onClick={() => setShowProductPicker(false)}
-                      className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                    >
-                      ✕
-                    </button>
-                  </CardHeader>
-                  <CardContent className="p-4 flex-1 overflow-auto">
-                    <Input
-                      placeholder="Search by SKU or name..."
-                      value={searchQuery}
-                      onChange={e => setSearchQuery(e.target.value)}
-                      className="mb-4"
-                      leftIcon={<Search className="w-4 h-4" />}
-                    />
-                    {filteredProducts.length === 0 ? (
-                      <p className="text-center text-zinc-500 py-8">No products found</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {filteredProducts.map((variant) => (
-                          <button
-                            key={variant.id}
-                            type="button"
-                            onClick={() => handleAddItem(variant)}
-                            className="w-full p-3 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800 rounded-md border border-zinc-200 dark:border-zinc-800 transition-colors flex items-center justify-between group cursor-pointer"
-                          >
-                            <div>
-                              <div className="font-medium text-zinc-900 dark:text-zinc-100 group-hover:text-zinc-950 dark:group-hover:text-white">{variant.product_name}</div>
-                              <div className="text-xs text-zinc-500 font-mono mt-0.5">SKU: {variant.sku}</div>
-                            </div>
-                            <div className="text-right">
-                              <div className="font-semibold text-zinc-900">{formatCurrency(variant.selling_price)}</div>
-                              <div className="text-xs text-zinc-500 capitalize">per {variant.unit || 'meter'}</div>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </CardContent>
+          <Card className="lg:sticky lg:top-6">
+            <CardContent className="p-4 space-y-4">
+              <Select
+                label="Customer"
+                value={customerId}
+                onChange={e => setCustomerId(e.target.value)}
+              >
+                <option value="walk_in">Walk-in customer</option>
+                {customers.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}{c.phone ? ` (${c.phone})` : ''}{c.current_balance > 0 ? `, owes ${formatCurrency(c.current_balance)}` : ''}
+                  </option>
+                ))}
+              </Select>
+
+              <div className="space-y-2">
+                <div className="text-sm font-medium text-zinc-700">Payment</div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={paymentMethod === 'cash'}
+                    onClick={() => setPaymentMethod('cash')}
+                    className={choiceClass(paymentMethod === 'cash')}
+                  >
+                    Cash
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={paymentMethod === 'khata'}
+                    onClick={() => setPaymentMethod('khata')}
+                    className={choiceClass(paymentMethod === 'khata')}
+                  >
+                    Khata
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={isOther}
+                    onClick={() => !isOther && setPaymentMethod('jazzcash')}
+                    className={choiceClass(isOther)}
+                  >
+                    Other
+                  </button>
+                </div>
+                {isOther && (
+                  <Select
+                    aria-label="Other payment method"
+                    value={paymentMethod}
+                    onChange={e => setPaymentMethod(e.target.value as PaymentMethod)}
+                    options={OTHER_METHODS}
+                  />
+                )}
+              </div>
+
+              {paymentMethod !== 'khata' && (
+                <div>
+                  <NumberInput
+                    key={completed ? 'done' : 'open'}
+                    label="Amount received (Rs)"
+                    value={amountReceived ?? 0}
+                    onChange={(amount, text) => setAmountReceived(text === '' ? null : amount)}
+                    placeholder={String(netTotal)}
+                    helperText="Leave empty if paid in full."
+                    error={
+                      dueOnKhata < 0
+                        ? `More than the bill of ${formatCurrency(netTotal)}.`
+                        : undefined
+                    }
+                  />
+                </div>
+              )}
+
+              <div className="space-y-1.5 text-sm">
+                {totalDiscount > 0 && (
+                  <>
+                    <div className="flex justify-between text-zinc-600">
+                      <span>Before discount</span>
+                      <span className="font-tabular">{formatCurrency(subtotal)}</span>
+                    </div>
+                    <div className="flex justify-between text-zinc-600">
+                      <span>Discount</span>
+                      <span className="font-tabular">-{formatCurrency(totalDiscount)}</span>
+                    </div>
+                  </>
+                )}
+                {dueOnKhata > 0 && (
+                  <div className="flex justify-between font-semibold text-amber-700 dark:text-amber-300">
+                    <span>Goes on khata</span>
+                    <span className="font-tabular">{formatCurrency(dueOnKhata)}</span>
+                  </div>
+                )}
+              </div>
+
+              {dueOnKhata > 0 && customerId === 'walk_in' && (
+                <p className="text-sm text-amber-700">Choose a customer above to use khata.</p>
+              )}
+              {overLimitBy > 0 && khataCustomer && (
+                <div
+                  role="alert"
+                  className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
+                >
+                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <span>
+                    {khataCustomer.name} will owe {formatCurrency(khataAfterSale)}, which is{' '}
+                    {formatCurrency(overLimitBy)} over the {formatCurrency(creditLimit)} khata limit.
+                    You can still save this sale.
+                  </span>
+                </div>
+              )}
+
+              {/* Pinned above the bottom menu on phones, so it is always in reach. */}
+              <div className="checkout-bar space-y-3">
+                {error && (
+                  <p role="status" className="flex gap-2 text-sm font-medium text-rose-600">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                    {error}
+                  </p>
+                )}
+                <div className="flex items-center gap-4 lg:block lg:space-y-3">
+                  <div className="lg:flex lg:items-baseline lg:justify-between">
+                    <div className="text-xs lg:text-base lg:font-semibold">
+                      Total
+                      <span className="lg:hidden text-zinc-500"> · {paymentLabel}</span>
+                    </div>
+                    <div className="font-tabular text-xl lg:text-2xl font-bold whitespace-nowrap">
+                      {formatCurrency(netTotal)}
+                    </div>
+                  </div>
+                  <Button
+                    type="submit"
+                    size="lg"
+                    className="flex-1 lg:w-full font-semibold"
+                    disabled={items.length === 0}
+                    isLoading={submitting}
+                  >
+                    {paymentMethod === 'khata' ? 'Save on Khata' : 'Complete Sale'}
+                  </Button>
                 </div>
               </div>
-            )}
-          </div>
-
-          {/* Right Col: Bill Summary & Checkout */}
-          <div className="space-y-4">
-            <Card className="sticky top-20">
-              <CardHeader className="p-4 border-b border-zinc-100">
-                <CardTitle className="text-sm font-semibold text-zinc-900">
-                  Payment Summary
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-4 space-y-4">
-                <div className="space-y-2 text-xs border-b border-zinc-100 pb-3">
-                  <div className="flex justify-between text-zinc-600">
-                    <span>Gross Subtotal</span>
-                    <span className="font-tabular font-medium text-zinc-900">
-                      {formatCurrency(subtotal)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-zinc-600">
-                    <span>Discount</span>
-                    <span className="font-tabular text-zinc-600">
-                      {formatCurrency(totalDiscount)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-sm font-bold text-zinc-900 pt-1">
-                    <span>Net Payable</span>
-                    <span className="font-tabular text-base text-zinc-900">
-                      {formatCurrency(netTotal)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Payment Method Selector */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-medium text-zinc-700">
-                      Settlement Method
-                    </label>
-                    {paymentMethod === 'khata' && (
-                      <Badge variant="warning" size="sm">
-                        Credit / Khata
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('cash')}
-                      className={`p-2.5 rounded-md border text-xs font-medium text-center transition-colors cursor-pointer ${
-                        paymentMethod === 'cash'
-                          ? 'border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs'
-                          : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-transparent text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
-                      }`}
-                    >
-                      Cash
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('khata')}
-                      className={`p-2.5 rounded-md border text-xs font-medium text-center transition-colors cursor-pointer ${
-                        paymentMethod === 'khata'
-                          ? 'border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs'
-                          : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-transparent text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
-                      }`}
-                    >
-                      Customer Khata
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('card')}
-                      className={`p-2.5 rounded-md border text-xs font-medium text-center transition-colors cursor-pointer ${
-                        paymentMethod === 'card'
-                          ? 'border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs'
-                          : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-transparent text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
-                      }`}
-                    >
-                      Card
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('bank')}
-                      className={`p-2.5 rounded-md border text-xs font-medium text-center transition-colors cursor-pointer ${
-                        paymentMethod === 'bank'
-                          ? 'border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs'
-                          : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-transparent text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
-                      }`}
-                    >
-                      Bank Transfer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('jazzcash')}
-                      className={`p-2.5 rounded-md border text-xs font-medium text-center transition-colors cursor-pointer ${
-                        paymentMethod === 'jazzcash'
-                          ? 'border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs'
-                          : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-transparent text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
-                      }`}
-                    >
-                      JazzCash
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentMethod('easypaisa')}
-                      className={`p-2.5 rounded-md border text-xs font-medium text-center transition-colors cursor-pointer ${
-                        paymentMethod === 'easypaisa'
-                          ? 'border-zinc-900 dark:border-zinc-100 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 shadow-xs'
-                          : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-transparent text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800'
-                      }`}
-                    >
-                      EasyPaisa
-                    </button>
-                  </div>
-                  {paymentMethod !== 'khata' && (
-                    <Input
-                      label="Amount received now (Rs)"
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      max={netTotal}
-                      value={amountReceived}
-                      placeholder={String(netTotal)}
-                      onChange={e => setAmountReceived(e.target.value)}
-                      helperText="Leave blank if the bill is paid in full."
-                      error={
-                        dueOnKhata < 0
-                          ? `More than the bill of ${formatCurrency(netTotal)}.`
-                          : undefined
-                      }
-                    />
-                  )}
-                  {paymentMethod !== 'khata' && dueOnKhata > 0 && (
-                    <div className="flex justify-between text-xs font-semibold text-amber-700 dark:text-amber-300">
-                      <span>Remaining on Khata</span>
-                      <span className="font-tabular">{formatCurrency(dueOnKhata)}</span>
-                    </div>
-                  )}
-                  {dueOnKhata > 0 && customerId === 'walk_in' && (
-                    <p className="text-[11px] text-amber-600 font-medium">
-                      ⚠️ Please select a Customer Account above to put {formatCurrency(dueOnKhata)} on Khata.
-                    </p>
-                  )}
-                  {paymentMethod === 'khata' && customerId !== 'walk_in' && (
-                    <p className="text-[11px] text-zinc-500">
-                      ℹ️ Bill will be added to the customer's Khata receivable.
-                    </p>
-                  )}
-                  {overLimitBy > 0 && khataCustomer && (
-                    <div
-                      role="alert"
-                      className="flex gap-2 rounded-md border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200"
-                    >
-                      <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                      <span>
-                        {khataCustomer.name} will owe {formatCurrency(khataAfterSale)}, which is{' '}
-                        {formatCurrency(overLimitBy)} over the {formatCurrency(creditLimit)} credit
-                        limit. You can still post this sale.
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="lg"
-                  className="w-full text-sm font-semibold mt-2"
-                  disabled={submitting || items.length === 0}
-                  leftIcon={submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                >
-                  {submitting
-                    ? 'Processing...'
-                    : paymentMethod === 'khata'
-                    ? `Post to Khata (${formatCurrency(netTotal)})`
-                    : `Complete Sale (${formatCurrency(paidNow)} received)`}
-                </Button>
-              </CardContent>
-            </Card>
-          </div>
+            </CardContent>
+          </Card>
         </div>
       </form>
 
       <Dialog
         open={completed !== null}
         onClose={startNewSale}
-        title="Sale recorded"
+        title="Sale saved"
         description={completed?.invoice_number ? `Bill ${completed.invoice_number}` : undefined}
         footer={
           <>
@@ -674,7 +490,7 @@ export function NewSalePage() {
         </div>
         {dueOnKhata > 0 && (
           <div className="flex justify-between text-amber-700 dark:text-amber-300">
-            <span>Remaining on Khata</span>
+            <span>Goes on khata</span>
             <span className="font-tabular font-semibold">{formatCurrency(dueOnKhata)}</span>
           </div>
         )}

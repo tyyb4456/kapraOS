@@ -40,7 +40,7 @@ describe('AiChatPage saved conversations', () => {
 
     await waitFor(() => expect(screen.getByText('3000 bijli ka bill')).toBeTruthy());
     expect(api.getAiChat).toHaveBeenCalledWith('thread-1');
-    expect(screen.getByText('record_expense')).toBeTruthy();
+    expect(screen.getByText('record expense')).toBeTruthy();
     expect(screen.getByRole('button', { name: /approve/i })).toBeTruthy();
   });
 

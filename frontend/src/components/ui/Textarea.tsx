@@ -13,7 +13,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
     return (
       <div className="w-full space-y-1">
         {label && (
-          <label htmlFor={areaId} className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+          <label htmlFor={areaId} className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
             {label}
           </label>
         )}
@@ -22,7 +22,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           ref={ref}
           rows={rows}
           disabled={disabled}
-          className={`clay-textarea w-full p-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-shadow focus:outline-none ${
+          className={`clay-textarea w-full p-3 text-base sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-shadow focus:outline-none ${
             error ? 'clay-input-error' : ''
           } disabled:opacity-60 disabled:cursor-not-allowed ${className}`}
           {...props}

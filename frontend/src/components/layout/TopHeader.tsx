@@ -40,7 +40,7 @@ export function TopHeader({ onOpenMobileMenu, pageTitle = 'KapraOS' }: TopHeader
         <div className="w-px h-5 bg-zinc-200 dark:bg-zinc-800" aria-hidden="true" />
 
         {user?.shopId && (
-          <div className="clay-badge hidden sm:flex items-center gap-1.5 bg-white dark:bg-zinc-900 border border-[var(--clay-border-soft)] px-2.5 py-1 text-[11px] text-zinc-600 dark:text-zinc-400">
+          <div className="clay-badge hidden sm:flex items-center gap-1.5 bg-white dark:bg-zinc-900 border border-[var(--clay-border-soft)] px-2.5 py-1 text-xs text-zinc-600 dark:text-zinc-400">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             <span className="font-mono text-zinc-700 dark:text-zinc-300">Shop: {user.shopId.slice(0, 8)}</span>
           </div>
@@ -59,7 +59,7 @@ export function TopHeader({ onOpenMobileMenu, pageTitle = 'KapraOS' }: TopHeader
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <Badge variant="neutral" size="sm" className="hidden md:inline-flex text-[10px]">
+            <Badge variant="neutral" size="sm" className="hidden md:inline-flex text-xs">
               Dev Mode
             </Badge>
             <button

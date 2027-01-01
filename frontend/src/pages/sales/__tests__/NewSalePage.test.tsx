@@ -27,12 +27,11 @@ vi.mock('../../../lib/api/customers.ts', () => ({
 async function openWithOneItem() {
   render(<MemoryRouter><NewSalePage /></MemoryRouter>);
   await screen.findByText(/^Ali/);
-  fireEvent.click(screen.getByText('Add Item'));
   fireEvent.click(await screen.findByText('Black Lawn'));
 }
 
 const selectAli = () =>
-  fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'c1' } });
+  fireEvent.change(screen.getByLabelText('Customer'), { target: { value: 'c1' } });
 const receive = (amount: string) =>
   fireEvent.change(screen.getByLabelText(/amount received/i), { target: { value: amount } });
 const complete = () => fireEvent.submit(document.querySelector('form')!);
@@ -41,6 +40,31 @@ describe('NewSalePage payments', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     createSale.mockResolvedValue({ id: 'sale-1', invoice_number: 'INV-000007' });
+  });
+
+  it('lets the shopkeeper type half a meter without losing the line', async () => {
+    await openWithOneItem();
+    for (const value of ['0', '0.', '0.5']) {
+      fireEvent.change(screen.getByLabelText('Quantity in meter'), { target: { value } });
+      expect(screen.getByLabelText('Remove Black Lawn')).toBeTruthy();
+    }
+    complete();
+    await waitFor(() =>
+      expect(createSale).toHaveBeenCalledWith(
+        expect.objectContaining({
+          items: [expect.objectContaining({ variant_id: 'v1', quantity: 0.5 })],
+          payments: [{ amount: 400, method: 'cash' }],
+        }),
+      ),
+    );
+  });
+
+  it('does not save a line without a quantity', async () => {
+    await openWithOneItem();
+    fireEvent.change(screen.getByLabelText('Quantity in meter'), { target: { value: '' } });
+    complete();
+    expect(await screen.findByText(/enter the quantity of black lawn/i)).toBeTruthy();
+    expect(createSale).not.toHaveBeenCalled();
   });
 
   it('sends the full bill when the amount is left blank', async () => {
@@ -102,7 +126,7 @@ describe('NewSalePage payments', () => {
     await waitFor(() => expect(document.querySelector('.print-receipt')).toBeNull());
 
     fireEvent.click(screen.getByText('New sale'));
-    expect(screen.getByText('No items added yet')).toBeTruthy();
+    expect(screen.getByText(/tap a product to add it/i)).toBeTruthy();
   });
 
   it('refuses more than the bill', async () => {
@@ -118,10 +142,10 @@ describe('NewSalePage payments', () => {
     selectAli();
     expect(screen.queryByRole('alert')).toBeNull();
 
-    fireEvent.click(screen.getByText('Customer Khata'));
+    fireEvent.click(screen.getByRole('button', { name: 'Khata' }));
     expect(screen.getByRole('alert').textContent).toMatch(/2,300.*300.*2,000/);
 
-    fireEvent.click(screen.getByText(/post to khata/i));
+    fireEvent.click(screen.getByText('Save on Khata'));
     await waitFor(() =>
       expect(createSale).toHaveBeenCalledWith(
         expect.objectContaining({ customer_id: 'c1', payments: [] }),

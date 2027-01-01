@@ -79,10 +79,6 @@ export function AdminShopsPage() {
       <PageHeader
         title="Platform Shops"
         description="Every shop tenant on KapraOS with owner and aggregate activity counts."
-        breadcrumbs={[
-          { label: 'Platform', href: '/admin' },
-          { label: 'Shops' },
-        ]}
       />
 
       <Card>

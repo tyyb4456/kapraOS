@@ -27,9 +27,9 @@ function paymentLabel(args: Record<string, unknown>): string {
   const kind = str(args.payment_kind).toLowerCase();
   const method = str(args.payment_method) || 'cash';
   const paid = num(args.paid_amount);
-  if (paid !== null && paid > 0) return `Partial — ${fmtMoney(paid)} now (${method})`;
-  if (kind === 'cash') return `Cash — full payment now (${method})`;
-  return 'Udhaar — nothing paid now';
+  if (paid !== null && paid > 0) return `${fmtMoney(paid)} paid now (${method}), rest on khata`;
+  if (kind === 'cash') return `Paid in full (${method})`;
+  return 'Udhaar, nothing paid now';
 }
 
 function sameNumber(a: number | null, b: number | null): boolean {
@@ -147,7 +147,7 @@ export function SaleApprovalCard({ args, allowEdit, disabled, onEditChange }: Sa
         </div>
       )}
       {editError && <p className="text-xs text-rose-600 dark:text-rose-400">{editError}</p>}
-      <details className="text-[11px] text-zinc-500 dark:text-zinc-400">
+      <details className="text-xs text-zinc-500 dark:text-zinc-400">
         <summary className="cursor-pointer select-none hover:text-zinc-700 dark:hover:text-zinc-300">
           Technical details
         </summary>

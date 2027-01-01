@@ -1,5 +1,4 @@
 import { useCallback, useState, useEffect } from 'react';
-import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Search, Pencil, Trash2, Undo2 } from 'lucide-react';
 import {
@@ -10,8 +9,10 @@ import {
   Button,
   Input,
   Select,
+  Alert,
   Card,
-  CardContent,
+  NumberInput,
+  RowMenu,
   Table,
   TableHeader,
   TableBody,
@@ -36,7 +37,6 @@ export function PurchasesPage() {
   const [editing, setEditing] = useState<Purchase | null>(null);
   const [editData, setEditData] = useState({ supplier_id: '', invoice_number: '', discount: 0 });
   const [submitting, setSubmitting] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [returning, setReturning] = useState<Purchase | null>(null);
 
   const search = useDebounced(searchTerm.trim());
@@ -74,40 +74,20 @@ export function PurchasesPage() {
     return { gross, returned, net };
   };
 
+  /** Only what is unusual: a received purchase shows nothing extra. */
   const getStatusBadge = (purchase: Purchase) => {
     const { gross, returned, net } = getPurchaseAmounts(purchase);
-    if (returned > 0.005 && net <= 0.005 && gross > 0) {
-      return <Badge variant="secondary" size="sm">Fully Returned</Badge>;
+    if (purchase.status === 'cancelled') return <Badge variant="destructive">Cancelled</Badge>;
+    if (purchase.status === 'pending' || purchase.status === 'ordered') {
+      return <Badge variant="warning">Not arrived</Badge>;
     }
-    let base: ReactNode;
-    switch (purchase.status) {
-      case 'received':
-        base = <Badge variant="success" size="sm">Received</Badge>;
-        break;
-      case 'pending':
-        base = <Badge variant="warning" size="sm">Pending Delivery</Badge>;
-        break;
-      case 'ordered':
-        base = <Badge variant="secondary" size="sm">Ordered</Badge>;
-        break;
-      case 'cancelled':
-        base = <Badge variant="destructive" size="sm">Cancelled</Badge>;
-        break;
-      default:
-        base = <Badge variant="neutral" size="sm">{purchase.status}</Badge>;
-        break;
+    if (returned > 0.005 && net <= 0.005 && gross > 0) {
+      return <Badge variant="secondary">Returned</Badge>;
     }
     if (returned > 0.005) {
-      return (
-        <span className="inline-flex flex-wrap items-center gap-1">
-          {base}
-          <Badge variant="neutral" size="sm" title={`${purchase.returns_count ?? 0} return(s), Rs. ${returned} deducted`}>
-            −{formatCurrency(returned)} returned
-          </Badge>
-        </span>
-      );
+      return <Badge variant="neutral">{formatCurrency(returned)} returned</Badge>;
     }
-    return base;
+    return null;
   };
 
   const openEdit = (purchase: Purchase) => {
@@ -144,176 +124,124 @@ export function PurchasesPage() {
 
   const handleDelete = async (purchase: Purchase) => {
     if (!window.confirm(
-      `Void purchase ${purchase.order_number || purchase.id}? Stock will be pulled back out and its ledger posting removed. ` +
-      `Fails if the goods were already sold. This cannot be undone.`
+      `Delete purchase ${purchase.order_number || ''}? Its stock is taken off your shelf. ` +
+      `This does not work if the goods are already sold. This cannot be undone.`
     )) {
       return;
     }
-    setDeletingId(purchase.id);
     setError(null);
     try {
       await deletePurchase(purchase.id);
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete purchase');
-    } finally {
-      setDeletingId(null);
     }
   };
 
   return (
     <PageContainer>
       <PageHeader
-        title="Purchasing & Supplier Orders"
-        description="Track inward cloth roll consignments, mill purchases, and supplier shipments."
-        breadcrumbs={[
-          { label: 'Purchasing', href: '/purchases' },
-          { label: 'Orders' },
-        ]}
+        title="Purchases"
         actions={
           <Link to="/purchases/new">
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Plus className="w-4 h-4" />}
-            >
-              New Purchase
-            </Button>
+            <Button leftIcon={<Plus className="w-4 h-4" />}>New Purchase</Button>
           </Link>
         }
       />
 
-      <Card>
-        <CardContent className="p-3.5 sm:p-4">
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <div className="flex-1 w-full">
-              <Input
-                placeholder="Search by order number or supplier..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                leftIcon={<Search className="w-4 h-4" />}
-              />
-            </div>
-            <div className="w-full sm:w-44">
-              <Select defaultValue="all">
-                <option value="all">All Order Status</option>
-                <option value="received">Received / Inwarded</option>
-                <option value="pending">Pending Delivery</option>
-              </Select>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <Input
+        type="search"
+        aria-label="Search purchases"
+        placeholder="Search bill number or supplier"
+        value={searchTerm}
+        onChange={(e) => setSearchTerm(e.target.value)}
+        leftIcon={<Search className="w-4 h-4" />}
+      />
 
-      {(error ?? listError) && (
-        <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-sm text-rose-700">
-          {error ?? listError}
-        </div>
-      )}
+      {!editing && (error ?? listError) && <Alert variant="danger">{error ?? listError}</Alert>}
 
       <Card>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Order #</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Supplier Mill</TableHead>
-              <TableHead align="right">Items Inward</TableHead>
-              <TableHead align="right">Remaining (Net)</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead align="right">Actions</TableHead>
+              <TableHead>Purchase</TableHead>
+              <TableHead>Items</TableHead>
+              <TableHead align="right">Total</TableHead>
+              <TableHead className="w-14" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell><Skeleton className="h-4 w-24" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-32" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-40" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-24" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-16" /></TableCell>
+                  <TableCell colSpan={4}>
+                    <Skeleton className="h-5 w-full" />
+                  </TableCell>
                 </TableRow>
               ))
             ) : purchases.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center py-8 text-zinc-500">
-                  {searchTerm ? 'No matching purchases found' : 'No purchases recorded yet'}
+                <TableCell colSpan={4} className="text-center py-8 text-zinc-500">
+                  {searchTerm ? 'No purchases found' : 'No purchases yet'}
                 </TableCell>
               </TableRow>
             ) : (
-              purchases.map((purchase) => {
-                const { gross, returned, net } = getPurchaseAmounts(purchase);
-                const hasReturn = returned > 0.005;
-                return (
+              purchases.map((purchase) => (
                 <TableRow key={purchase.id}>
-                  <TableCell className="font-mono text-xs font-medium text-zinc-900">
-                    {purchase.order_number || '—'}
-                  </TableCell>
-                  <TableCell className="text-xs text-zinc-600">
-                    {formatDate(purchase.created_at, false)}
-                  </TableCell>
-                  <TableCell className="font-medium text-zinc-900">
-                    {purchase.supplier_name || '—'}
-                  </TableCell>
-                  <TableCell align="right" className="font-tabular text-zinc-700">
-                    {purchase.items_count} items
-                  </TableCell>
-                  <TableCell align="right" className="font-tabular font-semibold text-zinc-900">
-                    <div className="flex flex-col items-end gap-0.5">
-                      <span className={hasReturn ? 'text-emerald-700' : ''}>{formatCurrency(net)}</span>
-                      {hasReturn && (
-                        <span className="text-[11px] font-normal text-zinc-500">
-                          <span className="line-through">{formatCurrency(gross)}</span>
-                          <span className="ml-1 text-rose-600">−{formatCurrency(returned)}</span>
-                        </span>
-                      )}
+                  <TableCell className="cell-title">
+                    {purchase.supplier_id ? (
+                      <Link
+                        to={`/suppliers/${purchase.supplier_id}`}
+                        className="font-semibold hover:underline"
+                      >
+                        {purchase.supplier_name || 'Supplier'}
+                      </Link>
+                    ) : (
+                      <span className="font-semibold">{purchase.supplier_name || 'No supplier'}</span>
+                    )}
+                    <div className="text-xs text-zinc-500">
+                      {[purchase.order_number, formatDate(purchase.created_at)]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </div>
                   </TableCell>
-                  <TableCell>{getStatusBadge(purchase)}</TableCell>
-                  <TableCell align="right">
-                    <div className="flex items-center justify-end gap-1">
-                      <Button variant="ghost" size="sm" className="h-7 text-xs px-2">
-                        Details
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 px-0"
-                        title="Supplier return (send stock back, reduce payable)"
-                        onClick={() => {
-                          setReturning(purchase);
-                          setError(null);
-                        }}
-                      >
-                        <Undo2 className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 px-0"
-                        title="Edit purchase (supplier / invoice / discount)"
-                        onClick={() => openEdit(purchase)}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 px-0 text-rose-600 hover:bg-rose-50"
-                        title="Void purchase"
-                        disabled={deletingId === purchase.id}
-                        onClick={() => handleDelete(purchase)}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
+                  <TableCell label="Items">
+                    <span className="inline-flex flex-wrap items-center justify-end sm:justify-start gap-2">
+                      {purchase.items_count}
+                      {getStatusBadge(purchase)}
+                    </span>
+                  </TableCell>
+                  <TableCell align="right" label="Total" className="font-tabular font-semibold">
+                    {formatCurrency(getPurchaseAmounts(purchase).net)}
+                  </TableCell>
+                  <TableCell align="right" className="cell-menu">
+                    <RowMenu
+                      label={`Actions for purchase ${purchase.order_number || ''}`.trim()}
+                      actions={[
+                        {
+                          label: 'Return to supplier',
+                          icon: <Undo2 className="w-4 h-4" />,
+                          onSelect: () => {
+                            setReturning(purchase);
+                            setError(null);
+                          },
+                        },
+                        {
+                          label: 'Edit',
+                          icon: <Pencil className="w-4 h-4" />,
+                          onSelect: () => openEdit(purchase),
+                        },
+                        {
+                          label: 'Delete purchase',
+                          icon: <Trash2 className="w-4 h-4" />,
+                          danger: true,
+                          onSelect: () => void handleDelete(purchase),
+                        },
+                      ]}
+                    />
                   </TableCell>
                 </TableRow>
-                );
-              })
+              ))
             )}
           </TableBody>
         </Table>
@@ -329,8 +257,8 @@ export function PurchasesPage() {
       <Dialog
         open={editing !== null}
         onClose={() => setEditing(null)}
-        title="Edit Purchase"
-        description="Fix supplier, invoice number or discount. Stock and ledger are reposted automatically. To change items or quantities, void and re-enter the purchase."
+        title="Edit purchase"
+        description="To change the products or quantities, delete this purchase and make it again."
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setEditing(null)}>
@@ -342,7 +270,8 @@ export function PurchasesPage() {
           </>
         }
       >
-        <form onSubmit={handleEditSubmit} className="space-y-3.5">
+        <form onSubmit={handleEditSubmit} className="space-y-4 px-1">
+          {error && <p role="alert" className="text-sm font-medium text-rose-600">{error}</p>}
           <Select
             label="Supplier"
             value={editData.supplier_id}
@@ -356,17 +285,14 @@ export function PurchasesPage() {
             ))}
           </Select>
           <Input
-            label="Invoice Number"
+            label="Bill or bilty number"
             value={editData.invoice_number}
             onChange={(e) => setEditData({ ...editData, invoice_number: e.target.value })}
           />
-          <Input
-            label="Discount (PKR)"
-            type="number"
-            step="0.01"
-            min="0"
+          <NumberInput
+            label="Discount (Rs)"
             value={editData.discount}
-            onChange={(e) => setEditData({ ...editData, discount: parseFloat(e.target.value) || 0 })}
+            onChange={(discount) => setEditData({ ...editData, discount })}
           />
         </form>
       </Dialog>

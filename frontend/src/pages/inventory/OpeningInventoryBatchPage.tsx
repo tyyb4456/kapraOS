@@ -87,46 +87,39 @@ export function OpeningInventoryBatchPage() {
       ) : (
         <>
           <PageHeader
-            title="Opening Inventory Batch"
-            description={`Posted ${formatDate(batch.created_at)}`}
-            breadcrumbs={[
-              { label: 'Inventory', href: '/inventory' },
-              { label: 'Opening Inventory', href: '/inventory/opening' },
-              { label: `Batch ${batch.id.slice(0, 8)}` },
-            ]}
+            title="Opening Stock"
+            description={`Saved ${formatDate(batch.created_at)}`}
           />
 
           {justPosted && (
-            <Alert variant="success" className="mb-4" title="Opening inventory posted">
-              Stock has been received and the value was posted as Debit Inventory /
-              Credit Opening Balance Equity. No purchase or payable was created.
+            <Alert variant="success" className="mb-4" title="Opening stock saved">
+              Your stock now shows these quantities. No purchase or supplier khata was made.
             </Alert>
           )}
 
-          <Alert variant="info" className="mb-4" title="One opening entry per variant, ever">
-            Opening balances can&apos;t be edited or voided: later stock has already been
-            averaged into these costs. Use a stock adjustment for corrections.
+          <Alert variant="info" className="mb-4" title="Opening stock cannot be changed">
+            Each product can be entered here only once.
           </Alert>
 
           <Card className="mb-4">
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle className="text-sm font-semibold">Summary</CardTitle>
               {batch.source === 'import' ? (
-                <Badge variant="info" size="sm">Imported</Badge>
+                <Badge variant="info" size="sm">From file</Badge>
               ) : (
-                <Badge variant="neutral" size="sm">Manual</Badge>
+                <Badge variant="neutral" size="sm">Typed in</Badge>
               )}
             </CardHeader>
             <CardContent>
               <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                 <div>
-                  <dt className="text-zinc-500">Lines posted</dt>
+                  <dt className="text-zinc-500">Products</dt>
                   <dd className="mt-0.5 font-tabular text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     {batch.entry_count}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-zinc-500">Estimated costs</dt>
+                  <dt className="text-zinc-500">Guessed costs</dt>
                   <dd className="mt-0.5 font-tabular text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                     {batch.estimated_entry_count}
                   </dd>
@@ -147,49 +140,40 @@ export function OpeningInventoryBatchPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">Opening Lines</CardTitle>
+              <CardTitle className="text-sm font-semibold">Products</CardTitle>
             </CardHeader>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Variant SKU</TableHead>
                   <TableHead>Product</TableHead>
                   <TableHead align="right">Quantity</TableHead>
-                  <TableHead align="right">Unit Cost</TableHead>
-                  <TableHead>Cost Status</TableHead>
+                  <TableHead align="right">Cost price</TableHead>
+                  <TableHead>Cost is</TableHead>
                   <TableHead align="right">Value</TableHead>
-                  <TableHead>Stock Movement</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {batch.entries.map((entry) => (
                   <TableRow key={entry.id}>
-                    <TableCell className="font-mono text-xs text-zinc-500">
-                      {entry.sku || '—'}
+                    <TableCell className="cell-title font-medium text-zinc-900 dark:text-zinc-100">
+                      {entry.product_name || entry.sku || 'Product'}
+                      <div className="text-xs font-normal text-zinc-500">{entry.sku}</div>
                     </TableCell>
-                    <TableCell className="font-medium text-zinc-900 dark:text-zinc-100">
-                      {entry.product_name || '—'}
-                    </TableCell>
-                    <TableCell align="right" className="font-tabular">
+                    <TableCell align="right" label="Quantity" className="font-tabular">
                       {formatQuantity(Number(entry.quantity), entry.unit)}
                     </TableCell>
-                    <TableCell align="right" className="font-tabular text-zinc-600">
+                    <TableCell align="right" label="Cost price" className="font-tabular text-zinc-600">
                       {formatCurrency(Number(entry.unit_cost))}
                     </TableCell>
-                    <TableCell>
+                    <TableCell label="Cost is">
                       {entry.cost_status === 'estimated' ? (
-                        <Badge variant="warning" size="sm">Estimated</Badge>
+                        <Badge variant="warning" size="sm">A guess</Badge>
                       ) : (
-                        <Badge variant="success" size="sm">Known</Badge>
+                        <Badge variant="success" size="sm">Exact</Badge>
                       )}
                     </TableCell>
-                    <TableCell align="right" className="font-tabular font-semibold text-zinc-900 dark:text-zinc-100">
+                    <TableCell align="right" label="Value" className="font-tabular font-semibold text-zinc-900 dark:text-zinc-100">
                       {formatCurrency(Number(entry.value))}
-                    </TableCell>
-                    <TableCell className="font-mono text-[11px] text-zinc-500">
-                      {entry.movement
-                        ? `${entry.movement.movement_type} · ${entry.movement.id.slice(0, 8)}`
-                        : '—'}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -200,7 +184,7 @@ export function OpeningInventoryBatchPage() {
           <div className="mt-4 flex justify-end">
             <Link to="/inventory">
               <Button variant="outline" size="sm">
-                View Stock Levels
+                See stock
               </Button>
             </Link>
           </div>

@@ -14,12 +14,12 @@ export interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElemen
 
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(
   ({ className = '', label, error, helperText, options, id, children, disabled, ...props}, ref) => {
-    const selectId = id || (label ? label.toLowerCase().replace(/\\s+/g, '-') : undefined);
+    const selectId = id || (label ? label.toLowerCase().replace(/\s+/g, '-') : undefined);
 
     return (
       <div className="w-full space-y-1">
         {label && (
-          <label htmlFor={selectId} className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+          <label htmlFor={selectId} className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
             {label}
           </label>
         )}
@@ -27,7 +27,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           id={selectId}
           ref={ref}
           disabled={disabled}
-          className={`clay-select w-full h-9 px-3 py-1 text-sm text-zinc-900 dark:text-zinc-100 transition-shadow focus:outline-none ${
+          className={`clay-select w-full h-11 px-3 py-1 text-base sm:text-sm text-zinc-900 dark:text-zinc-100 transition-shadow focus:outline-none ${
             error ? 'clay-input-error' : ''
           } disabled:opacity-60 disabled:cursor-not-allowed ${className}`}
           {...props}

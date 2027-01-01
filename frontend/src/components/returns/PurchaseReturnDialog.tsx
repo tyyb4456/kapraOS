@@ -6,11 +6,13 @@ import {
   getPurchaseDetail,
   getPurchaseReturns,
 } from '../../lib/api/returns.ts';
+import { getInventory } from '../../lib/api/inventory.ts';
 import type { Purchase, PurchaseDetailItem } from '../../types/index.ts';
 
 interface ReturnLineState {
   purchase_item_id: string;
   variant_id: string;
+  name: string;
   quantity: string;
   unit_cost: number;
   original_qty: number;
@@ -53,7 +55,7 @@ export function PurchaseReturnDialog({ purchase, onClose, onSuccess }: PurchaseR
       setResultTotal(null);
       setReturnsLoadFailed(false);
       try {
-        const [detail, returns] = await Promise.all([
+        const [detail, returns, stock] = await Promise.all([
           getPurchaseDetail(purchase.id),
           getPurchaseReturns(purchase.id).catch(() => {
             // Remaining quantities cannot be verified without the return
@@ -62,7 +64,10 @@ export function PurchaseReturnDialog({ purchase, onClose, onSuccess }: PurchaseR
             setReturnsLoadFailed(true);
             return [];
           }),
+          // The purchase has no product names; without them the lines are numbered.
+          getInventory().catch(() => []),
         ]);
+        const names = new Map(stock.map((item) => [item.variant_id, item.product_name || item.sku]));
         const returnedByItem = new Map<string, number>();
         for (const r of returns) {
           for (const item of r.items ?? []) {
@@ -79,6 +84,7 @@ export function PurchaseReturnDialog({ purchase, onClose, onSuccess }: PurchaseR
             return {
               purchase_item_id: item.id,
               variant_id: item.variant_id,
+              name: names.get(item.variant_id) ?? '',
               quantity: '',
               unit_cost: toNumber(item.unit_cost),
               original_qty: original,
@@ -150,8 +156,8 @@ export function PurchaseReturnDialog({ purchase, onClose, onSuccess }: PurchaseR
     <Dialog
       open={purchase !== null}
       onClose={onClose}
-      title={purchase ? `Supplier Return — ${purchase.order_number || purchase.id.slice(0, 8)}` : 'Supplier Return'}
-      description="Select consignments going back to the mill. Cost comes from the original bill — the backend reduces stock, payable and inventory value. Blocked when stock on hand is insufficient."
+      title={purchase ? `Return to supplier: ${purchase.order_number || 'purchase'}` : 'Return to supplier'}
+      description="Enter how much of each item you are sending back. The items must still be in your stock."
       maxWidth="lg"
       footer={
         <>
@@ -172,18 +178,18 @@ export function PurchaseReturnDialog({ purchase, onClose, onSuccess }: PurchaseR
       }
     >
       {loading ? (
-        <p className="text-xs text-zinc-500">Loading bill lines and already-returned quantities…</p>
+        <p className="text-xs text-zinc-500">Loading the purchase...</p>
       ) : resultTotal !== null ? (
         <div className="space-y-2 text-sm">
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-md text-emerald-800">
-            Supplier return saved. Stock, payable and inventory value are updated.
+            Return saved. The items are off your stock.
           </div>
           <div className="flex justify-between text-zinc-700">
-            <span>Payable reduction</span>
+            <span>Taken off what you owe</span>
             <span className="font-tabular font-semibold">{formatCurrency(resultTotal)}</span>
           </div>
-          <p className="text-[11px] text-zinc-500">
-            No supplier cash refund is modelled — an over-return shows as supplier credit (negative payable).
+          <p className="text-xs text-zinc-500">
+            If you already paid for these items, the amount shows as advance with this supplier.
           </p>
         </div>
       ) : (
@@ -195,12 +201,11 @@ export function PurchaseReturnDialog({ purchase, onClose, onSuccess }: PurchaseR
           )}
           {returnsLoadFailed && (
             <div className="p-2.5 bg-rose-50 border border-rose-200 rounded text-xs text-rose-700">
-              Could not load return history — returnable quantities cannot be
-              verified. Close and reopen to retry.
+              Could not check earlier returns on this purchase. Close this and open it again.
             </div>
           )}
           {lines.length === 0 ? (
-            <p className="text-xs text-zinc-500">No bill lines found for this purchase.</p>
+            <p className="text-xs text-zinc-500">This purchase has no items.</p>
           ) : (
             <div className="space-y-2">
               {lines.map((line, idx) => (
@@ -210,10 +215,10 @@ export function PurchaseReturnDialog({ purchase, onClose, onSuccess }: PurchaseR
                 >
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-medium text-zinc-900 truncate">
-                      Line {idx + 1} · {formatCurrency(line.unit_cost)} / unit
+                      {line.name || `Item ${idx + 1}`} · {formatCurrency(line.unit_cost)}
                     </div>
-                    <div className="text-[11px] text-zinc-500">
-                      Billed {line.original_qty} · Returnable {line.remaining_qty}
+                    <div className="text-xs text-zinc-500">
+                      Bought {line.original_qty}, can return {line.remaining_qty}
                     </div>
                   </div>
                   <div className="w-28">
@@ -237,17 +242,17 @@ export function PurchaseReturnDialog({ purchase, onClose, onSuccess }: PurchaseR
             </div>
           )}
           <div className="flex justify-between text-xs text-zinc-600">
-            <span>Estimated payable reduction (qty × bill cost, before discount split)</span>
+            <span>Total before any discount</span>
             <span className="font-tabular font-semibold">{formatCurrency(estimatedTotal)}</span>
           </div>
           <Input
-            label="Notes (optional)"
+            label="Note (optional)"
             placeholder="e.g. 3 suits short-delivered, 2m defective"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />
-          <p className="text-[11px] text-zinc-500">
-            Bills with returns can no longer be edited or voided. Returns need enough stock on hand.
+          <p className="text-xs text-zinc-500">
+            After a return, this purchase can no longer be edited or deleted.
           </p>
         </form>
       )}

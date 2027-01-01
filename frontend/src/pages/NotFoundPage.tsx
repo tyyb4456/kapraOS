@@ -4,10 +4,7 @@ import { Button } from '../components/ui/Button.tsx';
 
 export function NotFoundPage() {
   return (
-    <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 flex flex-col items-center justify-center p-6 text-center">
-      <div className="w-12 h-12 rounded-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 dark:text-zinc-500 mb-4">
-        <span className="text-lg font-bold">404</span>
-      </div>
+    <div className="min-h-screen bg-[var(--clay-bg)] flex flex-col items-center justify-center p-6 text-center">
       <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 mb-1">
         Page Not Found
       </h1>

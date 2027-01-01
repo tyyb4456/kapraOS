@@ -77,18 +77,18 @@ export function StockMovementsPage() {
     switch (type) {
       case 'purchase':
       case 'purchase_in':
-        return <Badge variant="success" size="sm">Purchase In</Badge>;
+        return <Badge variant="success" size="sm">Purchase</Badge>;
       case 'sale':
       case 'sale_out':
-        return <Badge variant="neutral" size="sm">Sale Out</Badge>;
+        return <Badge variant="neutral" size="sm">Sale</Badge>;
       case 'customer_return':
       case 'return_in':
-        return <Badge variant="secondary" size="sm">Customer Return</Badge>;
+        return <Badge variant="secondary" size="sm">Customer return</Badge>;
       case 'supplier_return':
       case 'return_out':
-        return <Badge variant="warning" size="sm">Supplier Return</Badge>;
+        return <Badge variant="warning" size="sm">Supplier return</Badge>;
       case 'adjustment':
-        return <Badge variant="neutral" size="sm">Adjustment</Badge>;
+        return <Badge variant="neutral" size="sm">Correction</Badge>;
       case 'damage':
         return <Badge variant="destructive" size="sm">Damage</Badge>;
       case 'transfer':
@@ -113,12 +113,8 @@ export function StockMovementsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Stock Movements Ledger"
-        description="Immutable audit trail of purchases, customer cuts, returns, and inventory adjustments."
-        breadcrumbs={[
-          { label: 'Inventory', href: '/inventory' },
-          { label: 'Stock Movements' },
-        ]}
+        title="Stock History"
+        description="Everything that came in or went out."
       />
 
       <Card>
@@ -129,13 +125,13 @@ export function StockMovementsPage() {
                 value={filterType}
                 onChange={(e) => setFilterType(e.target.value as MovementType)}
               >
-                <option value="all">All Movement Types</option>
+                <option value="all">Everything</option>
                 <option value="opening">Opening Stock (+)</option>
-                <option value="purchase">Purchase Inward (+)</option>
-                <option value="sale">POS Sale Cut (-)</option>
+                <option value="purchase">Purchase (+)</option>
+                <option value="sale">Sale (-)</option>
                 <option value="customer_return">Customer Return (+)</option>
                 <option value="supplier_return">Supplier Return (-)</option>
-                <option value="adjustment">Stock Audit Adjustment</option>
+                <option value="adjustment">Correction</option>
                 <option value="damage">Damage (-)</option>
                 <option value="transfer">Transfer</option>
               </Select>
@@ -154,12 +150,10 @@ export function StockMovementsPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Timestamp</TableHead>
-              <TableHead>SKU</TableHead>
-              <TableHead>Product / Material</TableHead>
-              <TableHead>Movement Type</TableHead>
-              <TableHead align="right">Qty Delta</TableHead>
-              <TableHead>Reference / Invoice</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead>Product</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead align="right">Quantity</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -167,37 +161,30 @@ export function StockMovementsPage() {
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
                   <TableCell><Skeleton className="h-4 w-32" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-40" /></TableCell>
                   <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                   <TableCell align="right"><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-32" /></TableCell>
                 </TableRow>
               ))
             ) : filteredMovements.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8 text-zinc-500">
-                  No stock movements found
+                <TableCell colSpan={4} className="text-center py-8 text-zinc-500">
+                  Nothing here yet
                 </TableCell>
               </TableRow>
             ) : (
               filteredMovements.map((movement) => (
                 <TableRow key={movement.id}>
-                  <TableCell className="text-xs text-zinc-600">
+                  <TableCell label="Date" className="text-zinc-600">
                     {formatDate(movement.created_at, true)}
                   </TableCell>
-                  <TableCell className="font-mono text-xs text-zinc-500">
-                    {movement.sku}
+                  <TableCell className="cell-title">
+                    <div className="font-medium">{movement.product_name}</div>
+                    <div className="text-xs text-zinc-500">{movement.sku}</div>
                   </TableCell>
-                  <TableCell className="font-medium text-zinc-900">
-                    {movement.product_name}
-                  </TableCell>
-                  <TableCell>{getMovementBadge(movement.movement_type)}</TableCell>
-                  <TableCell align="right" className={`font-tabular font-semibold ${getQuantityColor(movement.movement_type, movement.quantity)}`}>
+                  <TableCell label="Type">{getMovementBadge(movement.movement_type)}</TableCell>
+                  <TableCell align="right" label="Quantity" className={`font-tabular font-semibold ${getQuantityColor(movement.movement_type, movement.quantity)}`}>
                     {movement.quantity >= 0 ? '+' : ''}{formatQuantity(movement.quantity, movement.unit)}
-                  </TableCell>
-                  <TableCell className="font-mono text-xs text-zinc-600">
-                    {movement.reference_type ? `${movement.reference_type}:${movement.reference_id}` : '—'}
                   </TableCell>
                 </TableRow>
               ))

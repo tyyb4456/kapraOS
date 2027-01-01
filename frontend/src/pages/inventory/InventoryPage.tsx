@@ -1,238 +1,281 @@
-import { useState, useEffect } from 'react';
-import { Pencil, Search } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Bell, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
-  PageContainer,
-  PageHeader,
-} from '../../components/layout/index.ts';
-import {
+  Alert,
+  Badge,
   Button,
+  Card,
   Dialog,
   Input,
+  RowMenu,
   Select,
-  Card,
-  CardContent,
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-  Badge,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '../../components/ui/index.ts';
+import { AddProductDialog } from '../../components/products/AddProductDialog.tsx';
+import { EditProductDialog } from '../../components/products/EditProductDialog.tsx';
 import { formatCurrency, formatQuantity } from '../../lib/formatters.ts';
+import { ApiError } from '../../lib/api/client.ts';
 import { getInventory, updateReorderLevel } from '../../lib/api/inventory.ts';
-import type { InventoryItem } from '../../types/index.ts';
+import { deleteProduct, getCategories, getProducts } from '../../lib/api/products.ts';
+import type { Category, InventoryItem, Product, ProductVariant } from '../../types/index.ts';
 
+interface StockRow {
+  key: string;
+  product: Product;
+  variant?: ProductVariant;
+  stock?: InventoryItem;
+  quantity: number;
+  level: number;
+}
+
+/** Same rule as the server: without an alert level, one unreserved unit left is low. */
+const isLow = (row: StockRow) => {
+  const limit = row.level > 0 ? row.level : Number(row.stock?.reserved_quantity ?? 0) + 1;
+  return row.quantity > 0 && row.quantity <= limit;
+};
+
+/** Products, their prices and what is on the shelf, in one list. */
 export function InventoryPage() {
+  const [params, setParams] = useSearchParams();
+  const status = params.get('status') ?? 'all';
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [category, setCategory] = useState('all');
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [levelRow, setLevelRow] = useState<StockRow | null>(null);
 
-  const [editing, setEditing] = useState<InventoryItem | null>(null);
-  const [levelInput, setLevelInput] = useState('');
-  const [levelError, setLevelError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const openEditor = (item: InventoryItem) => {
-    const level = Number(item.low_stock_threshold ?? 0);
-    setEditing(item);
-    setLevelInput(level > 0 ? String(level) : '');
-    setLevelError(null);
-  };
-
-  const saveLevel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editing || saving) return;
-    const value = levelInput.trim() || '0';
-    if (!/^\d+(\.\d{1,3})?$/.test(value)) {
-      setLevelError('Enter a number of 0 or more, with up to 3 decimals.');
-      return;
-    }
+  const load = useCallback(async () => {
     try {
-      setSaving(true);
-      setLevelError(null);
-      const updated = await updateReorderLevel(editing.variant_id, value);
-      setInventory((prev) =>
-        prev.map((item) => (item.variant_id === updated.variant_id ? updated : item)),
-      );
-      setEditing(null);
+      const [productList, stockList, categoryList] = await Promise.all([
+        getProducts(),
+        getInventory(),
+        getCategories(),
+      ]);
+      setProducts(productList);
+      setInventory(stockList);
+      setCategories(categoryList);
+      setError(null);
     } catch (err) {
-      setLevelError(err instanceof Error ? err.message : 'Failed to save reorder level');
+      setError(err instanceof Error ? err.message : 'Could not load stock.');
     } finally {
-      setSaving(false);
+      setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    const loadInventory = async () => {
-      try {
-        setLoading(true);
-        const data = await getInventory();
-        setInventory(data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load inventory');
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadInventory();
   }, []);
 
-  const filteredInventory = inventory.filter((item) => {
-    const matchesSearch =
-      (item.sku || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (item.product_name || '').toLowerCase().includes(searchTerm.toLowerCase());
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-    if (!matchesSearch) return false;
-
-    const qty = Number(item.quantity_on_hand ?? item.quantity ?? 0);
-    const threshold = Number(item.low_stock_threshold ?? 0);
-
-    if (statusFilter === 'out') {
-      return qty <= 0;
-    }
-    if (statusFilter === 'low') {
-      return threshold > 0 ? qty > 0 && qty <= threshold : false;
-    }
-    if (statusFilter === 'in') {
-      return threshold > 0 ? qty > threshold : qty > 0;
-    }
-    return true;
+  const stockByVariant = new Map(inventory.map((item) => [item.variant_id, item]));
+  const rows: StockRow[] = products.flatMap((product) => {
+    const variants = product.variants?.length ? product.variants : [undefined];
+    return variants.map((variant) => {
+      const stock = variant && stockByVariant.get(variant.id);
+      return {
+        key: variant?.id ?? product.id,
+        product,
+        variant,
+        stock,
+        quantity: Number(stock?.quantity_on_hand ?? stock?.quantity ?? 0),
+        level: Number(stock?.low_stock_threshold ?? 0),
+      };
+    });
   });
 
-  const getStockStatusBadge = (qty: number, threshold?: number) => {
-    if (qty <= 0) {
-      return <Badge variant="destructive" size="sm">Out of Stock</Badge>;
+  const words = searchTerm.toLowerCase().split(/\s+/).filter(Boolean);
+  const filteredRows = rows.filter((row) => {
+    if (category !== 'all' && row.product.category_id !== category) return false;
+    if (status === 'low' && !(isLow(row) || row.quantity <= 0)) return false;
+    if (status === 'out' && row.quantity > 0) return false;
+    if (status === 'in' && row.quantity <= 0) return false;
+    const text =
+      `${row.product.name} ${row.product.code ?? ''} ${row.variant?.sku ?? ''} ${row.variant?.barcode ?? ''}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+
+  const worth = (price: 'cost_price' | 'selling_price') =>
+    rows.reduce((sum, row) => sum + row.quantity * Number(row.stock?.[price] ?? 0), 0);
+
+  const handleDelete = async (product: Product) => {
+    if (!window.confirm(`Delete "${product.name}"?`)) return;
+    setError(null);
+    try {
+      await deleteProduct(product.id);
+    } catch (err) {
+      const hasHistory =
+        err instanceof ApiError && err.status === 409 && /history|movement/i.test(err.message);
+      if (
+        !hasHistory ||
+        !window.confirm(
+          `"${product.name}" has old stock records.\n\n${err.message}\n\n` +
+            'Delete the product AND its stock history forever? This cannot be undone.',
+        )
+      ) {
+        setError(err instanceof Error ? err.message : 'Could not delete the product.');
+        return;
+      }
+      try {
+        await deleteProduct(product.id, true);
+      } catch (retryErr) {
+        setError(retryErr instanceof Error ? retryErr.message : 'Could not delete the product.');
+        return;
+      }
     }
-    if (threshold && qty <= threshold) {
-      return <Badge variant="warning" size="sm">Low Stock</Badge>;
-    }
-    return <Badge variant="success" size="sm">Healthy</Badge>;
+    await load();
   };
 
   return (
     <PageContainer>
       <PageHeader
-        title="Stock & Yardage Inventory"
-        description="Monitor physical cloth rolls, meters on hand, piece quantities, and reorder levels."
-        breadcrumbs={[
-          { label: 'Inventory', href: '/inventory' },
-          { label: 'Stock Levels' },
-        ]}
+        title="Stock"
+        description={
+          loading
+            ? undefined
+            : `Worth ${formatCurrency(worth('cost_price'))} at cost, ${formatCurrency(worth('selling_price'))} at sale price`
+        }
+        actions={
+          <Button leftIcon={<Plus className="w-4 h-4" />} onClick={() => setAdding(true)}>
+            Add product
+          </Button>
+        }
       />
 
-      <Card>
-        <CardContent className="p-3.5 sm:p-4">
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <div className="flex-1 w-full">
-              <Input
-                placeholder="Filter inventory by SKU or product name..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                leftIcon={<Search className="w-4 h-4" />}
-              />
-            </div>
-            <div className="w-full sm:w-44">
-              <Select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="all">All Stock Status</option>
-                <option value="low">Low Stock Only</option>
-                <option value="out">Out of Stock</option>
-                <option value="in">Sufficient Stock</option>
-              </Select>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {error && (
-        <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-sm text-rose-700">
-          {error}
+      <div className="grid grid-cols-2 sm:grid-cols-[1fr_12rem_12rem] gap-3">
+        <div className="col-span-2 sm:col-span-1">
+          <Input
+            type="search"
+            aria-label="Search stock"
+            placeholder="Search name, code or barcode"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            leftIcon={<Search className="w-4 h-4" />}
+          />
         </div>
-      )}
+        <Select
+          aria-label="Stock level"
+          value={status}
+          onChange={(e) =>
+            setParams(e.target.value === 'all' ? {} : { status: e.target.value }, { replace: true })
+          }
+        >
+          <option value="all">All stock</option>
+          <option value="low">Low or finished</option>
+          <option value="out">Finished</option>
+          <option value="in">In stock</option>
+        </Select>
+        <Select
+          aria-label="Category"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          <option value="all">All categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </Select>
+      </div>
+
+      {error && <Alert variant="danger">{error}</Alert>}
 
       <Card>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Variant SKU</TableHead>
-              <TableHead>Fabric / Item Name</TableHead>
-              <TableHead>Color / Specs</TableHead>
-              <TableHead align="right">Qty On Hand</TableHead>
-              <TableHead align="right">Reorder At</TableHead>
-              <TableHead align="right">Cost Value</TableHead>
-              <TableHead align="right">Retail Value</TableHead>
-              <TableHead>Stock Status</TableHead>
+              <TableHead>Product</TableHead>
+              <TableHead align="right">In stock</TableHead>
+              <TableHead align="right" className="cell-desktop">
+                Cost price
+              </TableHead>
+              <TableHead align="right">Sale price</TableHead>
+              <TableHead className="w-14" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell><Skeleton className="h-4 w-24" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-40" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-32" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-16" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-24" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-24" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-20" /></TableCell>
+                  <TableCell colSpan={5}>
+                    <Skeleton className="h-5 w-full" />
+                  </TableCell>
                 </TableRow>
               ))
-            ) : filteredInventory.length === 0 ? (
+            ) : filteredRows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="text-center py-8 text-zinc-500">
-                  {searchTerm || statusFilter !== 'all' ? 'No matching inventory items found' : 'No inventory items yet'}
+                <TableCell colSpan={5} className="text-center py-8 text-zinc-500">
+                  {rows.length === 0 ? 'No products yet. Add your first product.' : 'Nothing found'}
                 </TableCell>
               </TableRow>
             ) : (
-              filteredInventory.map((item) => {
-                const qty = Number(item.quantity_on_hand ?? item.quantity ?? 0);
-                const cost = Number(item.cost_price ?? 0);
-                const price = Number(item.selling_price ?? 0);
-                const threshold = Number(item.low_stock_threshold ?? 0);
-
+              filteredRows.map((row) => {
+                const unit = row.stock?.unit ?? row.variant?.unit ?? row.product.unit;
+                const attributes = Object.values(row.stock?.attributes ?? {}).join(', ');
                 return (
-                  <TableRow key={item.id}>
-                    <TableCell className="font-mono text-xs text-zinc-500">
-                      {item.sku}
+                  <TableRow key={row.key}>
+                    <TableCell className="cell-title">
+                      <div className="font-semibold">{row.product.name}</div>
+                      <div className="text-xs text-zinc-500">
+                        {[attributes, row.variant?.sku ?? row.product.code, row.product.category?.name, row.variant?.is_active === false && 'Not for sale']
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
                     </TableCell>
-                    <TableCell className="font-medium text-zinc-900">
-                      {item.product_name}
+                    <TableCell align="right" label="In stock" className="font-tabular">
+                      <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                        {row.quantity <= 0 ? (
+                          <Badge variant="destructive">Finished</Badge>
+                        ) : (
+                          isLow(row) && <Badge variant="warning">Low</Badge>
+                        )}
+                        <span className="font-semibold">{formatQuantity(row.quantity, unit)}</span>
+                      </span>
                     </TableCell>
-                    <TableCell className="text-xs text-zinc-600">
-                      {Object.entries(item.attributes || {})
-                        .map(([k, v]) => `${k}: ${v}`)
-                        .join(', ') || '—'}
+                    <TableCell align="right" className="cell-desktop font-tabular text-zinc-600">
+                      {row.variant ? formatCurrency(Number(row.variant.purchase_price)) : 'Not set'}
                     </TableCell>
-                    <TableCell align="right" className="font-tabular font-semibold text-zinc-900">
-                      {formatQuantity(qty, item.unit)}
+                    <TableCell align="right" label="Sale price" className="font-tabular font-semibold">
+                      {row.variant ? formatCurrency(Number(row.variant.selling_price)) : 'Not set'}
                     </TableCell>
-                    <TableCell align="right" className="font-tabular text-zinc-600">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-xs"
-                        rightIcon={<Pencil className="w-3 h-3" />}
-                        aria-label={`Set reorder level for ${item.product_name} ${item.sku}`}
-                        onClick={() => openEditor(item)}
-                      >
-                        {threshold > 0 ? formatQuantity(threshold, item.unit) : 'Set'}
-                      </Button>
-                    </TableCell>
-                    <TableCell align="right" className="font-tabular text-zinc-600">
-                      {formatCurrency(qty * cost)}
-                    </TableCell>
-                    <TableCell align="right" className="font-tabular font-semibold text-zinc-900">
-                      {formatCurrency(qty * price)}
-                    </TableCell>
-                    <TableCell>
-                      {getStockStatusBadge(qty, threshold)}
+                    <TableCell align="right" className="cell-menu">
+                      <RowMenu
+                        label={`Actions for ${row.product.name} ${row.variant?.sku ?? ''}`.trim()}
+                        actions={[
+                          {
+                            label: 'Edit or change price',
+                            icon: <Pencil className="w-4 h-4" />,
+                            onSelect: () => setEditing(row.product),
+                          },
+                          ...(row.variant
+                            ? [
+                                {
+                                  label: 'Low stock alert',
+                                  icon: <Bell className="w-4 h-4" />,
+                                  onSelect: () => setLevelRow(row),
+                                },
+                              ]
+                            : []),
+                          {
+                            label: 'Delete product',
+                            icon: <Trash2 className="w-4 h-4" />,
+                            danger: true,
+                            onSelect: () => void handleDelete(row.product),
+                          },
+                        ]}
+                      />
                     </TableCell>
                   </TableRow>
                 );
@@ -242,38 +285,98 @@ export function InventoryPage() {
         </Table>
       </Card>
 
-      <Dialog
-        open={editing !== null}
-        onClose={() => {
-          if (!saving) setEditing(null);
-        }}
-        title="Reorder level"
-        description={editing ? `${editing.product_name} · ${editing.sku}` : undefined}
-        maxWidth="sm"
-        footer={
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setEditing(null)} disabled={saving}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" type="submit" form="reorder-level-form" isLoading={saving}>
-              Save
-            </Button>
-          </>
-        }
-      >
-        <form id="reorder-level-form" onSubmit={saveLevel}>
-          <Input
-            label={`Mark as low stock at or below (${editing?.unit ?? ''})`}
-            id="reorder-level"
-            inputMode="decimal"
-            autoFocus
-            value={levelInput}
-            onChange={(e) => setLevelInput(e.target.value)}
-            error={levelError ?? undefined}
-            helperText="Leave empty for no alert."
-          />
-        </form>
-      </Dialog>
+      {adding && (
+        <AddProductDialog categories={categories} onClose={() => setAdding(false)} onSaved={load} />
+      )}
+      {editing && (
+        <EditProductDialog
+          product={editing}
+          categories={categories}
+          onClose={() => setEditing(null)}
+          onSaved={load}
+        />
+      )}
+      {levelRow?.variant && (
+        <LowStockDialog
+          row={levelRow}
+          variantId={levelRow.variant.id}
+          onClose={() => setLevelRow(null)}
+          onSaved={(updated) =>
+            setInventory((prev) => [
+              ...prev.filter((item) => item.variant_id !== updated.variant_id),
+              updated,
+            ])
+          }
+        />
+      )}
     </PageContainer>
+  );
+}
+
+function LowStockDialog({
+  row,
+  variantId,
+  onClose,
+  onSaved,
+}: {
+  row: StockRow;
+  variantId: string;
+  onClose: () => void;
+  onSaved: (updated: InventoryItem) => void;
+}) {
+  const [level, setLevel] = useState(row.level > 0 ? String(row.level) : '');
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    const value = level.trim() || '0';
+    if (!/^\d+(\.\d{1,3})?$/.test(value)) {
+      setError('Enter a number of 0 or more, with up to 3 decimals.');
+      return;
+    }
+    setSaving(true);
+    setError(undefined);
+    try {
+      onSaved(await updateReorderLevel(variantId, value));
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the alert.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Low stock alert"
+      description={row.product.name}
+      maxWidth="sm"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" form="low-stock" isLoading={saving}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form id="low-stock" onSubmit={save} className="px-1">
+        <Input
+          label={`Tell me when stock reaches (${row.stock?.unit ?? row.product.unit})`}
+          id="low-stock-level"
+          inputMode="decimal"
+          autoFocus
+          value={level}
+          onChange={(e) => setLevel(e.target.value)}
+          error={error}
+          helperText="Leave empty for no alert."
+        />
+      </form>
+    </Dialog>
   );
 }

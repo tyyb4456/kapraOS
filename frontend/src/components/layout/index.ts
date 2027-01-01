@@ -13,3 +13,4 @@ export * from './TopHeader.tsx';
 export * from './AppLayout.tsx';
 export * from './AdminLayout.tsx';
 export * from './pageTitles.ts';
+export * from './BottomNav.tsx';

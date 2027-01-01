@@ -52,16 +52,12 @@ export function OpeningInventoryPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Opening Inventory"
-        description="Your one-time starting stock, posted as Opening Balance Equity — not as a purchase."
-        breadcrumbs={[
-          { label: 'Inventory', href: '/inventory' },
-          { label: 'Opening Inventory' },
-        ]}
+        title="Opening Stock"
+        description="The stock you already had when you started using KapraOS."
         actions={
           <Link to="/inventory/opening/new">
             <Button size="sm" leftIcon={<PackagePlus className="w-4 h-4" />}>
-              New Opening Batch
+              Add opening stock
             </Button>
           </Link>
         }
@@ -76,9 +72,9 @@ export function OpeningInventoryPage() {
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value as 'all' | OpeningInventorySource)}
               >
-                <option value="all">All Sources</option>
-                <option value="manual">Entered Manually</option>
-                <option value="import">Imported from File</option>
+                <option value="all">All</option>
+                <option value="manual">Typed in</option>
+                <option value="import">From a file</option>
               </Select>
             </div>
           </div>
@@ -93,13 +89,12 @@ export function OpeningInventoryPage() {
 
       {!loading && batches.length === 0 && !error ? (
         <EmptyState
-          icon={<PackagePlus className="w-5 h-5" />}
           title="No opening stock recorded yet"
-          description="Record the stock already on your shelves when you started using KapraOS. Each variant can have exactly one opening entry."
+          description="Enter what is already on your shelves. Each product can be entered once."
           action={
             <Link to="/inventory/opening/new">
               <Button size="sm" leftIcon={<PackagePlus className="w-4 h-4" />}>
-                Record Opening Stock
+                Add opening stock
               </Button>
             </Link>
           }
@@ -109,11 +104,11 @@ export function OpeningInventoryPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Posted</TableHead>
-                <TableHead>Source</TableHead>
-                <TableHead align="right">Lines</TableHead>
-                <TableHead align="right">Estimated Costs</TableHead>
-                <TableHead align="right">Total Value</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead>Entered</TableHead>
+                <TableHead align="right">Products</TableHead>
+                <TableHead align="right">Guessed costs</TableHead>
+                <TableHead align="right">Total value</TableHead>
                 <TableHead>Notes</TableHead>
                 <TableHead align="right" />
               </TableRow>
@@ -134,38 +129,38 @@ export function OpeningInventoryPage() {
               ) : (
                 batches.map((batch) => (
                   <TableRow key={batch.id}>
-                    <TableCell className="whitespace-nowrap text-zinc-600">
+                    <TableCell label="Date" className="whitespace-nowrap text-zinc-600">
                       {formatDate(batch.created_at)}
                     </TableCell>
-                    <TableCell>
+                    <TableCell label="Entered">
                       {batch.source === 'import' ? (
-                        <Badge variant="info" size="sm">Imported</Badge>
+                        <Badge variant="info" size="sm">From file</Badge>
                       ) : (
-                        <Badge variant="neutral" size="sm">Manual</Badge>
+                        <Badge variant="neutral" size="sm">Typed in</Badge>
                       )}
                     </TableCell>
-                    <TableCell align="right" className="font-tabular">
+                    <TableCell align="right" label="Products" className="font-tabular">
                       {batch.entry_count}
                     </TableCell>
-                    <TableCell align="right">
+                    <TableCell align="right" label="Guessed costs">
                       {batch.estimated_entry_count > 0 ? (
                         <Badge variant="warning" size="sm">
-                          {batch.estimated_entry_count} estimated
+                          {batch.estimated_entry_count} guessed
                         </Badge>
                       ) : (
                         <span className="text-zinc-400">—</span>
                       )}
                     </TableCell>
-                    <TableCell align="right" className="font-tabular font-semibold text-zinc-900">
+                    <TableCell align="right" label="Total value" className="font-tabular font-semibold text-zinc-900">
                       {formatCurrency(Number(batch.total_value))}
                     </TableCell>
-                    <TableCell className="max-w-[220px] truncate text-xs text-zinc-500" >
+                    <TableCell label="Notes" className="max-w-[220px] max-sm:max-w-none truncate text-xs text-zinc-500" >
                       {batch.notes || '—'}
                     </TableCell>
                     <TableCell align="right">
                       <Link
                         to={`/inventory/opening/${batch.id}`}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-ink)] dark:text-[var(--accent)] hover:underline"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-ink)] hover:underline"
                       >
                         View
                         <ArrowRight className="w-3.5 h-3.5" />

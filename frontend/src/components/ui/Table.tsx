@@ -1,9 +1,10 @@
 import React from 'react';
 
+/** On phones every row becomes a card: see `.stack-table` in index.css. */
 export function Table({ className = '', children, ...props }: React.TableHTMLAttributes<HTMLTableElement>) {
   return (
     <div className="clay-table-wrap w-full overflow-x-auto">
-      <table className={`w-full caption-bottom text-sm ${className}`} {...props}>
+      <table className={`stack-table w-full caption-bottom text-sm ${className}`} {...props}>
         {children}
       </table>
     </div>
@@ -43,7 +44,7 @@ export function TableHead({
   const alignClass = align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left';
   return (
     <th
-      className={`h-9 px-3.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 tracking-normal ${alignClass} ${className}`}
+      className={`h-11 px-3.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300 tracking-normal ${alignClass} ${className}`}
       {...props}
     >
       {children}
@@ -54,12 +55,17 @@ export function TableHead({
 export function TableCell({
   className = '',
   align = 'left',
+  label,
   children,
   ...props
-}: React.TdHTMLAttributes<HTMLTableCellElement> & { align?: 'left' | 'center' | 'right' }) {
+}: React.TdHTMLAttributes<HTMLTableCellElement> & {
+  align?: 'left' | 'center' | 'right';
+  /** Column name shown beside the value on phones. */
+  label?: string;
+}) {
   const alignClass = align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left';
   return (
-    <td className={`p-3.5 align-middle text-zinc-800 dark:text-zinc-200 ${alignClass} ${className}`} {...props}>
+    <td data-label={label} className={`p-3.5 align-middle text-zinc-800 dark:text-zinc-200 ${alignClass} ${className}`} {...props}>
       {children}
     </td>
   );

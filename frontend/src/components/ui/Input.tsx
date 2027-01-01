@@ -15,7 +15,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full space-y-1">
         {label && (
-          <label htmlFor={inputId} className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+          <label htmlFor={inputId} className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
             {label}
           </label>
         )}
@@ -29,7 +29,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             ref={ref}
             disabled={disabled}
-            className={`clay-input w-full h-9 px-3 py-1 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-shadow focus:outline-none ${
+            className={`clay-input w-full h-11 px-3 py-1 text-base sm:text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-shadow focus:outline-none ${
               error ? 'clay-input-error' : ''
             } ${leftIcon ? 'pl-8' : ''} ${rightIcon ? 'pr-8' : ''} disabled:opacity-60 disabled:cursor-not-allowed ${className}`}
             {...props}

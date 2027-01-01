@@ -159,9 +159,8 @@ export function EmployeesPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Employees & Invitations"
-        description="Invite salesmen into your shop and control who can access the register."
-        breadcrumbs={[{ label: 'Team' }, { label: 'Employees' }]}
+        title="Employees"
+        description="Staff can make sales and see customers. They cannot see profit, stock or reports."
       />
 
       {error && (
@@ -173,12 +172,11 @@ export function EmployeesPage() {
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-[var(--accent-ink)] dark:text-[var(--accent)]" />
+            <UserPlus className="w-4 h-4 text-[var(--accent-ink)]" />
             <CardTitle className="text-sm font-semibold">Invite an employee</CardTitle>
           </div>
           <CardDescription className="text-xs">
-            The invitee must sign up with this exact email address. The link is
-            single-use and expires in 7 days.
+            They must sign up with this same email. The link works once and ends in 7 days.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -199,24 +197,23 @@ export function EmployeesPage() {
                 value={role}
                 onChange={(e) => setRole(e.target.value as 'cashier' | 'salesman')}
                 options={[
-                  { value: 'cashier', label: 'Cashier (Salesman)' },
+                  { value: 'cashier', label: 'Cashier' },
                   { value: 'salesman', label: 'Salesman' },
                 ]}
               />
             </div>
             <Button type="submit" variant="primary" size="md" isLoading={creating}>
-              Create invite
+              Create link
             </Button>
           </form>
 
           {inviteLink && (
             <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-800 dark:bg-emerald-950/40">
               <p className="text-xs font-medium text-emerald-800 dark:text-emerald-200">
-                Invitation link created. Share it with the employee over WhatsApp
-                or email — KapraOS does not send emails itself.
+                Link ready. Send it to the employee on WhatsApp.
               </p>
               <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-                <code className="min-w-0 flex-1 break-all rounded-md bg-white px-2 py-1.5 text-[11px] text-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
+                <code className="min-w-0 flex-1 break-all rounded-md bg-white px-2 py-1.5 text-xs text-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">
                   {inviteLink}
                 </code>
                 <Button
@@ -244,7 +241,7 @@ export function EmployeesPage() {
               <CardTitle className="text-sm font-semibold">Current employees</CardTitle>
             </div>
             <CardDescription className="text-xs">
-              Salesmen see the POS and their own sales only.
+              Staff see only their own sales.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -254,7 +251,7 @@ export function EmployeesPage() {
                   <TableHead>Employee</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead align="right">Joined</TableHead>
-                  <TableHead align="right">Access</TableHead>
+                  <TableHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -276,25 +273,25 @@ export function EmployeesPage() {
                 ) : (
                   employees.map((employee) => (
                     <TableRow key={employee.id}>
-                      <TableCell>
+                      <TableCell className="cell-title !pr-0">
                         <div className="font-medium text-zinc-900 dark:text-zinc-100">
                           {employee.name}
                         </div>
-                        <div className="text-[11px] text-zinc-500">{employee.email}</div>
+                        <div className="text-xs text-zinc-500">{employee.email}</div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell label="Role">
                         <Badge variant="neutral" size="sm" className="capitalize">
                           {employee.role}
                         </Badge>
                       </TableCell>
-                      <TableCell align="right" className="text-xs text-zinc-500">
+                      <TableCell align="right" label="Joined" className="text-xs text-zinc-500">
                         {formatDate(employee.created_at)}
                       </TableCell>
                       <TableCell align="right">
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 text-xs text-rose-600 hover:bg-rose-50"
+                          className="text-rose-600 hover:bg-rose-50"
                           leftIcon={<Trash2 className="w-3.5 h-3.5" />}
                           disabled={busyId === employee.id}
                           onClick={() => handleRevokeEmployee(employee)}
@@ -317,7 +314,7 @@ export function EmployeesPage() {
               <CardTitle className="text-sm font-semibold">Invitations</CardTitle>
             </div>
             <CardDescription className="text-xs">
-              Pending invites can be revoked before they are accepted.
+              You can cancel an invitation until it is accepted.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -327,7 +324,7 @@ export function EmployeesPage() {
                   <TableHead>Email</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead align="right">Expires</TableHead>
-                  <TableHead align="right">Action</TableHead>
+                  <TableHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -349,20 +346,20 @@ export function EmployeesPage() {
                 ) : (
                   invitations.map((invitation) => (
                     <TableRow key={invitation.id}>
-                      <TableCell>
+                      <TableCell className="cell-title !pr-0">
                         <div className="font-medium text-zinc-900 dark:text-zinc-100">
                           {invitation.email}
                         </div>
-                        <div className="text-[11px] capitalize text-zinc-500">
+                        <div className="text-xs capitalize text-zinc-500">
                           {invitation.role}
                         </div>
                       </TableCell>
-                      <TableCell>
+                      <TableCell label="Status">
                         <Badge variant={statusVariant[invitation.status]} size="sm" className="capitalize">
                           {invitation.status}
                         </Badge>
                       </TableCell>
-                      <TableCell align="right" className="text-xs text-zinc-500">
+                      <TableCell align="right" label="Expires" className="text-xs text-zinc-500">
                         {formatDate(invitation.expires_at)}
                       </TableCell>
                       <TableCell align="right">
@@ -370,14 +367,14 @@ export function EmployeesPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-7 text-xs text-rose-600 hover:bg-rose-50"
+                            className="text-rose-600 hover:bg-rose-50"
                             disabled={busyId === invitation.id}
                             onClick={() => handleRevokeInvitation(invitation)}
                           >
-                            Revoke
+                            Cancel
                           </Button>
                         ) : (
-                          <span className="text-[11px] text-zinc-400">—</span>
+                          <span className="text-xs text-zinc-400">—</span>
                         )}
                       </TableCell>
                     </TableRow>

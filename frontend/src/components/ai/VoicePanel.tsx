@@ -250,7 +250,7 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
               ) : (
                 <pre
                   key={`${idx}-${JSON.stringify(action.args)}`}
-                  className="overflow-x-auto font-mono text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300"
+                  className="overflow-x-auto font-mono text-xs leading-relaxed text-zinc-700 dark:text-zinc-300"
                 >
                   {JSON.stringify(action.args, null, 2)}
                 </pre>
@@ -280,7 +280,7 @@ export function VoicePanel({ onAgentReply }: VoicePanelProps) {
                 </Button>
               )}
             </div>
-            <p className="text-[11px] text-amber-700 dark:text-amber-300">
+            <p className="text-xs text-amber-700 dark:text-amber-300">
               Voice never auto-approves. Approving runs the same checked tool as text chat.
             </p>
           </div>

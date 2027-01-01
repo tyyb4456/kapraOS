@@ -190,7 +190,7 @@ export function AiChatPage() {
   const handleReject = async () => {
     if (!threadId || !pending || sending) return;
     if (!rejectReason.trim()) {
-      setError('Tell the assistant what to do instead — a rejection needs a message.');
+      setError('Write what the assistant should do instead.');
       return;
     }
     setError(null);
@@ -237,8 +237,7 @@ export function AiChatPage() {
     <PageContainer maxWidth="narrow">
       <PageHeader
         title="AI Assistant"
-        description="Ask about your shop in plain words. Side-effecting actions pause here for your approval."
-        breadcrumbs={[{ label: 'AI Assistant' }]}
+        description="Ask about your shop in your own words. Nothing is saved until you approve it."
         actions={
           <Button variant="outline" size="sm" leftIcon={<Plus className="w-4 h-4" />} onClick={handleNewChat} disabled={restoring}>
             New chat
@@ -247,10 +246,8 @@ export function AiChatPage() {
       />
 
       {notConfigured && (
-        <Alert variant="warning" title="AI model not configured">
-          The backend has no <span className="font-mono">XKIRO_API_KEY</span> yet. Add it to{' '}
-          <span className="font-mono">backend/.env</span> and restart the API server — then come
-          back and chat.
+        <Alert variant="warning" title="The AI assistant is not switched on">
+          Whoever set up KapraOS for you needs to add the AI key (XKIRO_API_KEY) on the server.
         </Alert>
       )}
 
@@ -271,7 +268,7 @@ export function AiChatPage() {
           )}
           {!restoring && messages.length === 0 && !pending && (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
-              <div className="w-11 h-11 rounded-full bg-zinc-900 dark:bg-zinc-100 flex items-center justify-center text-white dark:text-zinc-900">
+              <div className="clay-icon-tile w-12 h-12 border-transparent bg-[var(--accent)] text-[var(--accent-on)]">
                 <Bot className="w-5 h-5" />
               </div>
               <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
@@ -279,8 +276,7 @@ export function AiChatPage() {
               </p>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm">
                 Try “Kitna stock hai?”, “Ali ka khata kitna hai?”, or “Ali ko 3 meter black
-                lawn udhaar de do” — sales pause here for your approval before anything is
-                recorded. Nothing here can switch shops or bypass approvals.
+                lawn udhaar de do”.
               </p>
             </div>
           )}
@@ -317,7 +313,7 @@ export function AiChatPage() {
             <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3.5 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
                 <ShieldAlert className="w-4 h-4" />
-                Approval needed — {pending.length} action{pending.length > 1 ? 's' : ''}
+                Please check before saving
               </div>
               {pending.map((action, idx) => (
                 <div
@@ -337,9 +333,9 @@ export function AiChatPage() {
                   ) : (
                     <>
                       <div className="flex items-center gap-2 text-xs">
-                        <Badge variant="warning" size="sm">{action.name}</Badge>
+                        <Badge variant="warning" size="sm">{action.name.replaceAll('_', ' ')}</Badge>
                       </div>
-                      <pre className="mt-1.5 overflow-x-auto font-mono text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300">
+                      <pre className="mt-1.5 overflow-x-auto font-mono text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
                         {formatArgs(action.args)}
                       </pre>
                     </>
@@ -360,7 +356,7 @@ export function AiChatPage() {
                   )}
                   {!canApprove && !canReject && (
                     <p className="text-xs text-amber-800 dark:text-amber-200">
-                      These actions cannot be answered from here — start a new chat.
+                      This cannot be approved here. Start a new chat.
                     </p>
                   )}
                 </div>
@@ -392,7 +388,7 @@ export function AiChatPage() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 rows={2}
-                placeholder={pending ? 'Approve or reject the pending action first…' : 'Ask anything… (Enter to send)'}
+                placeholder={pending ? 'Approve or reject first' : 'Type your question'}
                 disabled={sending || restoring || !!pending}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {

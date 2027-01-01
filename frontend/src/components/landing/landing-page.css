@@ -1,0 +1,1039 @@
+/* Landing page only. Every rule is scoped to .ld, so the app's screens are untouched.
+   Charcoal and sand do all the work; electric blue is only ever the thing to press or watch. */
+
+.ld {
+  --charcoal: #1e1e1c;
+  --sand: #d8cbb3;
+  --blue: #2f6bff;
+  --page: #fbf9f5;
+  --band: #efe9dd;
+  --panel: #ffffff;
+  --ink: #1e1e1c;
+  --body: #5e584d;
+  --line: #ddd4c3;
+  --owed: #a3262f;
+  --paid: #1a6b4b;
+  --flash: #cddbff;
+
+  min-height: 100vh;
+  overflow-x: clip;
+  background: var(--page);
+  color: var(--ink);
+  font-family: 'Instrument Sans Variable', system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.5;
+}
+
+.dark .ld,
+.ld .ld-charcoal,
+.ld-hero,
+.ld-header {
+  --page: #1e1e1c;
+  --band: #252522;
+  --panel: #2b2b27;
+  --ink: #ece3d2;
+  --body: #b3aa99;
+  --line: rgb(216 203 179 / 0.18);
+  --owed: #ff9d94;
+  --paid: #86d3ad;
+  --flash: #23458f;
+}
+
+.ld .ld-charcoal,
+.ld-hero,
+.ld-header {
+  background: var(--charcoal);
+  color: var(--ink);
+}
+
+.ld ::selection {
+  background: var(--blue);
+  color: #fff;
+}
+
+.ld :where(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.ld [id] {
+  scroll-margin-top: 6.5rem;
+}
+
+.ld-wrap {
+  width: 100%;
+  max-width: 78rem;
+  margin-inline: auto;
+  padding-inline: clamp(1.25rem, 4vw, 2.5rem);
+}
+
+.ld-section {
+  padding-block: clamp(4rem, 8vw, 6.5rem);
+}
+
+.ld-band {
+  background: var(--band);
+  padding-block: clamp(4rem, 8vw, 6.5rem);
+}
+
+.ld h2 {
+  font-size: clamp(1.875rem, 3.4vw, 2.75rem);
+  font-weight: 550;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.ld-lead {
+  max-width: 46ch;
+  margin-top: 1rem;
+  color: var(--body);
+  font-size: 1.125rem;
+  text-wrap: pretty;
+}
+
+.ld table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ld :is(th, td) {
+  font-weight: 400;
+  text-align: left;
+  vertical-align: baseline;
+}
+
+/* ---- Buttons and links ---- */
+
+.ld-btn {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  padding-inline: 1.15rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 150ms ease;
+}
+
+.ld-btn-blue {
+  background: var(--blue);
+  color: #fff;
+}
+
+.ld-btn-blue:hover {
+  background: #1f59ea;
+}
+
+.ld-btn-blue:active {
+  background: #184bcb;
+}
+
+.ld-btn-line {
+  border: 1px solid rgb(216 203 179 / 0.35);
+}
+
+.ld-btn-line:hover {
+  background: rgb(216 203 179 / 0.1);
+}
+
+.ld-link {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 0.3em;
+}
+
+.ld-link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ---- Header ---- */
+
+.ld-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  border-bottom: 1px solid var(--line);
+}
+
+.ld-header-row,
+.ld-header-end,
+.ld-auth,
+.ld-nav {
+  display: flex;
+  align-items: center;
+}
+
+.ld-header-row {
+  height: 4.25rem;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.ld-brand {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 1.3125rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.ld-brand span {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--blue);
+  color: #fff;
+}
+
+.ld-brand svg {
+  width: 1.1rem;
+}
+
+.ld-nav {
+  display: none;
+  gap: 0.25rem;
+}
+
+.ld-nav a {
+  padding: 0.65rem 0.85rem;
+  color: var(--body);
+  font-weight: 500;
+  transition: color 150ms ease;
+}
+
+.ld-nav a:hover {
+  color: var(--ink);
+}
+
+.ld-header-end {
+  gap: 0.5rem;
+}
+
+.ld .ld-theme {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+.ld-auth {
+  display: none;
+  gap: 1.25rem;
+}
+
+.ld-auth .ld-link {
+  text-decoration-color: transparent;
+}
+
+.ld-salaam {
+  max-width: 11rem;
+  overflow: hidden;
+  color: var(--body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ld-menu-btn {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  cursor: pointer;
+  place-items: center;
+}
+
+.ld-menu {
+  padding-block: 0.25rem 1.5rem;
+}
+
+.ld-menu nav a {
+  display: block;
+  border-bottom: 1px solid var(--line);
+  padding-block: 0.8rem;
+  font-size: 1.1875rem;
+  font-weight: 500;
+}
+
+.ld-menu-auth {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.ld-menu-auth .ld-link {
+  justify-content: center;
+}
+
+@media (min-width: 60rem) {
+  .ld-nav,
+  .ld-auth {
+    display: flex;
+  }
+
+  .ld-menu-btn,
+  .ld-menu {
+    display: none;
+  }
+}
+
+/* ---- Hero: a charcoal room, the shop's clothes at its lit end ---- */
+
+.ld-notice {
+  display: block;
+  background: var(--blue);
+  padding: 0.55rem 1rem;
+  color: #fff;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.ld-notice:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+
+.ld-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.ld-hero > img {
+  position: absolute;
+  inset: 0 0 auto auto;
+  z-index: -1;
+  width: 100%;
+  height: 34rem;
+  filter: grayscale(1) sepia(0.28) brightness(0.72) contrast(1.05);
+  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0.4), transparent);
+  mask-image: linear-gradient(rgb(0 0 0 / 0.4), transparent);
+  object-fit: cover;
+  object-position: 50% 18%;
+}
+
+.ld-hero > .ld-wrap {
+  display: grid;
+  gap: 2.75rem;
+  padding-block: clamp(3rem, 8vw, 6rem) 3rem;
+}
+
+.ld h1 {
+  max-width: 13ch;
+  color: #e6dcc8;
+  font-size: clamp(2.5rem, 5.2vw, 4.5rem);
+  font-weight: 550;
+  letter-spacing: -0.035em;
+  line-height: 1.03;
+}
+
+.ld em {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-size: 1.1em;
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 0.9;
+}
+
+.ld-hero-copy > p {
+  max-width: 42ch;
+  margin-top: 1.5rem;
+  color: #c9bfac;
+  font-size: 1.125rem;
+  text-wrap: pretty;
+}
+
+.ld-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.ld-actions .ld-btn {
+  min-height: 3.125rem;
+  padding-inline: 1.4rem;
+}
+
+.ld-facts {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.ld-facts dt {
+  color: #e6dcc8;
+  font-size: 1.5rem;
+  font-weight: 550;
+  letter-spacing: -0.02em;
+}
+
+.ld-facts dd {
+  max-width: 22ch;
+  color: var(--body);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.ld-live {
+  border: 1px solid rgb(216 203 179 / 0.2);
+  border-radius: 12px;
+  background: rgb(52 50 45 / 0.82);
+  padding: 1.1rem 1.25rem;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 28px 56px -24px rgb(0 0 0 / 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
+.ld-live figcaption,
+.ld-live-hours,
+.ld-live dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ld-live figcaption span + span,
+.ld-live-hours,
+.ld-live dt {
+  color: #c2b8a6;
+}
+
+.ld-live strong {
+  font-size: 1.875rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+
+.ld-live svg {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+  overflow: visible;
+}
+
+.ld-live-hours {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.ld-live dl {
+  margin-top: 0.9rem;
+  border-top: 1px solid rgb(216 203 179 / 0.18);
+  padding-top: 0.7rem;
+}
+
+.ld-live dd {
+  font-weight: 600;
+}
+
+@media (min-width: 40rem) {
+  .ld-facts {
+    grid-template-columns: repeat(3, minmax(0, 12rem));
+    gap: 2rem;
+  }
+
+  .ld-live {
+    max-width: 24rem;
+  }
+}
+
+@media (min-width: 60rem) {
+  .ld-hero > img {
+    width: 62%;
+    height: 100%;
+    -webkit-mask-image: linear-gradient(90deg, transparent 12%, #000 66%);
+    mask-image: linear-gradient(90deg, transparent 12%, #000 66%);
+  }
+
+  .ld-hero > .ld-wrap {
+    min-height: min(calc(100svh - 7rem), 50rem);
+    grid-template-columns: minmax(0, 1fr) 23rem;
+    grid-template-rows: 1fr auto;
+    align-items: end;
+    gap: 3rem;
+  }
+
+  .ld-hero-copy {
+    align-self: center;
+    grid-column: 1 / -1;
+  }
+
+  .ld-facts {
+    align-self: end;
+  }
+
+  .ld-live {
+    grid-row: 1 / 3;
+    grid-column: 2;
+    width: 100%;
+  }
+
+  .ld-hero-copy {
+    grid-row: 1;
+    grid-column: 1;
+  }
+}
+
+.ld-demo {
+  display: grid;
+  margin-top: 2.25rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 24px 48px -30px rgb(30 30 28 / 0.4);
+  color: var(--ink);
+}
+
+.ld-bill,
+.ld-books {
+  min-width: 0;
+  padding: clamp(1.25rem, 2.6vw, 2rem);
+}
+
+.ld-bill {
+  display: flex;
+  flex-direction: column;
+}
+
+.ld-books {
+  border-top: 1px solid var(--line);
+  background: var(--band);
+}
+
+.ld-bill header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ld-bill h2,
+.ld-books thead th:first-child {
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.ld-bill header p,
+.ld-bill li span {
+  color: var(--body);
+}
+
+.ld-bill ul {
+  margin-top: 0.75rem;
+}
+
+.ld-bill li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  border-top: 1px solid var(--line);
+  padding-block: 0.8rem;
+}
+
+.ld-bill li > div:first-child {
+  grid-column: 1 / -1;
+}
+
+.ld-bill li strong {
+  display: block;
+  font-weight: 600;
+}
+
+.ld-bill li b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ld-stepper {
+  display: inline-flex;
+  width: max-content;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.ld-stepper button {
+  display: grid;
+  width: 2.75rem;
+  height: 2.625rem;
+  cursor: pointer;
+  place-items: center;
+}
+
+.ld-stepper button:hover:not(:disabled) {
+  background: var(--band);
+}
+
+.ld-stepper button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.ld-stepper svg {
+  width: 1rem;
+}
+
+.ld-stepper output {
+  min-width: 3.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.ld-pay {
+  display: flex;
+  margin-top: auto;
+  border-radius: 8px;
+  background: var(--band);
+  padding: 3px;
+}
+
+.ld-pay legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.ld-pay label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+}
+
+.ld-pay input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+.ld-pay span {
+  display: grid;
+  min-height: 2.5rem;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--body);
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.ld-pay input:checked + span {
+  background: var(--blue);
+  color: #fff;
+}
+
+.ld-pay input:focus-visible + span {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.ld-bill dl {
+  margin-top: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ld-bill dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-block: 0.15rem;
+}
+
+.ld-bill dt {
+  color: var(--body);
+}
+
+.ld-bill .ld-total {
+  padding-top: 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+
+.ld-total dt {
+  color: inherit;
+}
+
+.ld-books thead th:not(:first-child) {
+  color: var(--body);
+}
+
+.ld-books :is(th, td) {
+  padding-block: 0.3rem;
+}
+
+.ld-books :is(th, td):not(:first-child) {
+  padding-left: 1rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ld-books tbody th[colspan] {
+  border-top: 1px solid var(--line);
+  padding-top: 0.8rem;
+  font-weight: 650;
+}
+
+.ld-books tbody tr:last-child > * {
+  padding-bottom: 0.75rem;
+}
+
+.ld-books td:nth-child(2) {
+  color: var(--body);
+}
+
+.ld-books mark {
+  margin-right: -0.35rem;
+  border-radius: 4px;
+  background: transparent;
+  padding: 0.1rem 0.35rem;
+  color: inherit;
+  font-weight: 650;
+  animation: ld-changed 1.1s ease-out;
+}
+
+.ld-books > p {
+  border-top: 1px solid var(--line);
+  padding-top: 0.9rem;
+  color: var(--body);
+}
+
+@keyframes ld-changed {
+  from,
+  35% {
+    background: var(--flash);
+  }
+}
+
+@media (min-width: 40rem) {
+  .ld-bill li {
+    grid-template-columns: minmax(0, 1fr) auto 6rem;
+  }
+
+  .ld-bill li > div:first-child {
+    grid-column: auto;
+  }
+}
+
+@media (min-width: 60rem) {
+  .ld-demo {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ld-books {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+}
+
+/* ---- Stock ---- */
+
+.ld-joined {
+  padding-top: 0;
+}
+
+.ld-stock {
+  display: grid;
+  gap: 2.5rem;
+}
+
+.ld-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.ld-table :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  padding: 0.95rem 1.25rem 0.95rem 0;
+  white-space: nowrap;
+}
+
+.ld-table :is(th, td):is(:nth-child(3), :nth-child(4)) {
+  text-align: right;
+}
+
+.ld-table :is(th, td):last-child {
+  width: 8rem;
+  padding-right: 0;
+  padding-left: 1.5rem;
+}
+
+.ld-table thead th,
+.ld-table td:nth-child(4) {
+  color: var(--body);
+}
+
+.ld-table :is(tbody th, td:nth-child(3)) {
+  font-weight: 600;
+}
+
+.ld-table [data-low] td:is(:nth-child(3), :nth-child(5)) {
+  color: var(--owed);
+  font-weight: 600;
+}
+
+@media (max-width: 39.99rem) {
+  .ld-table :is(th, td):nth-child(4) {
+    display: none;
+  }
+
+  .ld-table :is(th, td) {
+    padding-right: 0.75rem;
+    white-space: normal;
+  }
+
+  .ld-table :is(th, td):is(:nth-child(3), :last-child) {
+    white-space: nowrap;
+  }
+
+  .ld-table :is(th, td):last-child {
+    width: auto;
+    padding-left: 0;
+  }
+}
+
+@media (min-width: 60rem) {
+  .ld-stock {
+    grid-template-columns: 5fr 8fr;
+    gap: 5rem;
+  }
+}
+
+/* ---- Khata and the day's profit ---- */
+
+.ld-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4.5rem;
+}
+
+.ld .ld-sheet {
+  margin-top: 2rem;
+  border-top: 2px solid var(--ink);
+}
+
+.ld-sheet caption {
+  padding-bottom: 0.7rem;
+  font-size: 1.1875rem;
+  font-weight: 650;
+  text-align: left;
+}
+
+.ld-sheet caption span {
+  float: right;
+  font-variant-numeric: tabular-nums;
+}
+
+#khata caption span {
+  color: var(--owed);
+}
+
+#hisaab caption span {
+  color: var(--body);
+  font-weight: 400;
+}
+
+.ld-sheet :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  padding: 0.8rem 0.75rem 0.8rem 0;
+}
+
+.ld-sheet thead th {
+  color: var(--body);
+}
+
+.ld-sheet td:first-child {
+  white-space: nowrap;
+}
+
+.ld-sheet :is(th, td):is(:nth-child(3), :last-child) {
+  padding-right: 0;
+  padding-left: 0.75rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ld-sheet [data-paid] td:nth-child(3) {
+  color: var(--paid);
+  font-weight: 600;
+}
+
+#khata tbody td:last-child {
+  font-weight: 600;
+}
+
+.ld-sheet tfoot > tr > * {
+  border: 0;
+  padding-top: 1rem;
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+
+@media (min-width: 60rem) {
+  .ld-pair {
+    grid-template-columns: 1fr 1fr;
+    gap: 5.5rem;
+  }
+}
+
+/* ---- The rest of the work ---- */
+
+.ld-more dl {
+  display: grid;
+  gap: 2rem 3.5rem;
+  margin-top: 2.75rem;
+}
+
+.ld-more dt {
+  font-size: 1.1875rem;
+  font-weight: 650;
+}
+
+.ld-more dd {
+  max-width: 42ch;
+  margin-top: 0.3rem;
+  color: var(--body);
+  text-wrap: pretty;
+}
+
+@media (min-width: 40rem) {
+  .ld-more dl {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (min-width: 60rem) {
+  .ld-more dl {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2.75rem 3.5rem;
+  }
+}
+
+/* ---- AI Munshi ---- */
+
+.ld-ai {
+  display: grid;
+  gap: 2.5rem;
+}
+
+.ld-ai .ld-link {
+  margin-top: 1rem;
+}
+
+.ld-ask {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.ld-ask button {
+  display: block;
+  width: 100%;
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+  padding: 0.95rem 1.25rem;
+  color: var(--body);
+  font-weight: 500;
+  text-align: left;
+}
+
+.ld-ask button:hover {
+  color: var(--ink);
+}
+
+.ld-ask button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.ld-ask > p {
+  min-height: 7.5rem;
+  padding: 1.25rem;
+  font-size: 1.25rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+@media (min-width: 60rem) {
+  .ld-ai {
+    grid-template-columns: 1fr 1fr;
+    gap: 5.5rem;
+  }
+}
+
+/* ---- Close and footer ---- */
+
+.ld-close {
+  background: var(--sand);
+  padding-block: clamp(4rem, 8vw, 6.5rem);
+  color: var(--charcoal);
+}
+
+.ld .ld-close h2 {
+  max-width: 16ch;
+  font-size: clamp(2.25rem, 4.6vw, 3.75rem);
+}
+
+.ld-close p {
+  margin-block: 1rem 1.75rem;
+  font-size: 1.125rem;
+}
+
+.ld-close .ld-btn {
+  min-height: 3.125rem;
+  padding-inline: 1.4rem;
+}
+
+.ld-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 2rem;
+  padding-block: 2rem;
+  color: var(--body);
+}
+
+.ld-footer .ld-brand {
+  color: var(--ink);
+}
+
+.ld-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+.ld-footer nav a {
+  padding-block: 0.6rem;
+}
+
+.ld-footer nav a:hover {
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ld *,
+  .ld *::before,
+  .ld *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

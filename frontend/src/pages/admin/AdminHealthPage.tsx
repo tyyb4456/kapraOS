@@ -54,7 +54,6 @@ export function AdminHealthPage() {
       <PageHeader
         title="Platform Health"
         description="Live dependency checks for the KapraOS platform: database, cache and services."
-        breadcrumbs={[{ label: 'Platform' }, { label: 'Health' }]}
         actions={
           <Button
             variant="secondary"

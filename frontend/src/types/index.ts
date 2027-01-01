@@ -107,6 +107,7 @@ export interface InventoryItem {
   cost_price: number;
   selling_price: number;
   low_stock_threshold?: number;
+  reserved_quantity?: number | string;
 }
 
 export type MovementType =

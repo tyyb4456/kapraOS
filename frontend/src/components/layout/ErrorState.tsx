@@ -33,7 +33,7 @@ export function ErrorState({
           leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
           className="mt-2"
         >
-          Retry
+          Try again
         </Button>
       )}
     </div>

@@ -1,62 +1,58 @@
 import { useCallback, useState } from 'react';
-import { Plus, Search, Pencil, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
-  PageContainer,
-  PageHeader,
-} from '../../components/layout/index.ts';
-import {
+  Alert,
   Button,
-  Input,
-  Select,
   Card,
-  CardContent,
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-  Badge,
   Dialog,
+  Input,
+  NumberInput,
+  RowMenu,
+  Select,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from '../../components/ui/index.ts';
 import { formatCurrency, formatDate, toDateInput } from '../../lib/formatters.ts';
-import { getExpenses, createExpense, updateExpense, deleteExpense } from '../../lib/api/expenses.ts';
-import type { Expense } from '../../types/index.ts';
+import { createExpense, deleteExpense, getExpenses, updateExpense } from '../../lib/api/expenses.ts';
+import type { Expense, PaymentMethod } from '../../types/index.ts';
 import { useDebounced, usePagedList } from '../../lib/usePagedList.ts';
+
+// Must match backend ExpenseCategory enum; labels stay shop-friendly.
+const categories = [
+  { value: 'other', label: 'Tea, meals, other' },
+  { value: 'utilities', label: 'Electricity and bills' },
+  { value: 'rent', label: 'Shop rent' },
+  { value: 'salary', label: 'Staff salary' },
+  { value: 'transport', label: 'Transport' },
+  { value: 'supplies', label: 'Bags and packing' },
+  { value: 'maintenance', label: 'Repairs' },
+  { value: 'marketing', label: 'Advertising' },
+];
+
+const methods: Array<{ value: PaymentMethod; label: string }> = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'bank', label: 'Bank' },
+  { value: 'jazzcash', label: 'JazzCash' },
+  { value: 'easypaisa', label: 'Easypaisa' },
+  { value: 'card', label: 'Card' },
+  { value: 'other', label: 'Other' },
+];
+
+const labelOf = (list: Array<{ value: string; label: string }>, value: string) =>
+  list.find((entry) => entry.value === value)?.label ?? value;
 
 export function ExpensesPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [error, setError] = useState<string | null>(null);
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [formData, setFormData] = useState({
-    category: 'utilities',
-    amount: 0,
-    description: '',
-    payment_method: 'cash' as 'cash' | 'bank',
-    date: toDateInput(new Date()),
-    receipt_ref: '',
-  });
-  const [submitting, setSubmitting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
-  const [editData, setEditData] = useState({ category: 'utilities', amount: 0, description: '', payment_method: 'cash' as string, date: '' });
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  // Must match backend ExpenseCategory enum (rent, salary, utilities,
-  // transport, marketing, maintenance, supplies, other). Labels stay
-  // shop-friendly: tea/staff meals is booked as `other`, bags/packaging as
-  // `supplies` so the POST /expenses 422 goes away without a DB migration.
-  const categories = [
-    { value: 'rent', label: 'Shop Rent' },
-    { value: 'salary', label: 'Staff Salary' },
-    { value: 'utilities', label: 'Electricity & Utilities' },
-    { value: 'transport', label: 'Freight / Transport' },
-    { value: 'marketing', label: 'Marketing' },
-    { value: 'maintenance', label: 'Maintenance' },
-    { value: 'supplies', label: 'Bags & Packaging / Supplies' },
-    { value: 'other', label: 'Tea / Staff Meals / Other' },
-  ];
 
   const search = useDebounced(searchTerm.trim());
   const load = useCallback(
@@ -79,230 +75,109 @@ export function ExpensesPage() {
     loadMore,
   } = usePagedList<Expense>(load);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.amount || !formData.description.trim()) {
-      setError('Amount and description are required');
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
-
-    try {
-      // Backend has no `receipt_ref` column, so fold it into the description
-      // to avoid data loss. Backend expects `expense_date`, not `date`.
-      const description = formData.receipt_ref.trim()
-        ? `${formData.description.trim()} [Ref: ${formData.receipt_ref.trim()}]`
-        : formData.description.trim();
-      await createExpense({
-        category: formData.category,
-        amount: formData.amount,
-        description,
-        payment_method: formData.payment_method,
-        expense_date: formData.date ? new Date(formData.date).toISOString() : undefined,
-      });
-      setIsAddModalOpen(false);
-      setFormData({
-        category: 'utilities',
-        amount: 0,
-        description: '',
-        payment_method: 'cash',
-        date: toDateInput(new Date()),
-        receipt_ref: '',
-      });
-      await reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create expense');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const openEdit = (expense: Expense) => {
-    setEditing(expense);
-    const rawDate = expense.expense_date ?? expense.date ?? '';
-    setEditData({
-      category: expense.category,
-      amount: Number(expense.amount),
-      description: expense.description ?? '',
-      payment_method: expense.payment_method,
-      date: rawDate ? toDateInput(new Date(rawDate)) : '',
-    });
-    setError(null);
-  };
-
-  const handleEditSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editing || !editData.amount || !editData.description.trim()) {
-      setError('Amount and description are required');
-      return;
-    }
-    setSubmitting(true);
-    setError(null);
-    try {
-      await updateExpense(editing.id, {
-        category: editData.category,
-        amount: editData.amount,
-        description: editData.description.trim(),
-        payment_method: editData.payment_method as 'cash' | 'bank' | 'card' | 'jazzcash' | 'easypaisa' | 'other',
-        expense_date: editData.date ? new Date(editData.date).toISOString() : undefined,
-      });
-      setEditing(null);
-      await reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update expense');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleDelete = async (expense: Expense) => {
-    if (!window.confirm(`Void expense "${expense.description || expense.category}" of ${expense.amount}? Its ledger posting will be removed too.`)) {
-      return;
-    }
-    setDeletingId(expense.id);
+    const what = expense.description || labelOf(categories, expense.category);
+    if (!window.confirm(`Delete "${what}" of ${formatCurrency(Number(expense.amount))}?`)) return;
     setError(null);
     try {
       await deleteExpense(expense.id);
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete expense');
-    } finally {
-      setDeletingId(null);
+      setError(err instanceof Error ? err.message : 'Could not delete the expense.');
     }
   };
 
   return (
     <PageContainer>
       <PageHeader
-        title="Shop Operating Expenses"
-        description="Log everyday store overheads: shop rent, electricity, staff chai/meals, packaging, and logistics."
-        breadcrumbs={[
-          { label: 'Finance', href: '/expenses' },
-          { label: 'Expenses' },
-        ]}
+        title="Expenses"
         actions={
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Plus className="w-4 h-4" />}
-            onClick={() => setIsAddModalOpen(true)}
-          >
-            Record Expense
+          <Button leftIcon={<Plus className="w-4 h-4" />} onClick={() => setAdding(true)}>
+            Add expense
           </Button>
         }
       />
 
-      <Card>
-        <CardContent className="p-3.5 sm:p-4">
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <div className="flex-1 w-full">
-              <Input
-                placeholder="Search by description..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                leftIcon={<Search className="w-4 h-4" />}
-              />
-            </div>
-            <div className="w-full sm:w-48">
-              <Select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
-                <option value="all">All Categories</option>
-                {categories.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_14rem] gap-3">
+        <Input
+          type="search"
+          aria-label="Search expenses"
+          placeholder="Search expenses"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          leftIcon={<Search className="w-4 h-4" />}
+        />
+        <Select
+          aria-label="Type"
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          options={[{ value: 'all', label: 'All types' }, ...categories]}
+        />
+      </div>
 
-      {(error ?? listError) && (
-        <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md text-sm text-rose-700">
-          {error ?? listError}
-        </div>
-      )}
+      {(error ?? listError) && <Alert variant="danger">{error ?? listError}</Alert>}
 
       <Card>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Date</TableHead>
-              <TableHead>Expense Category</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead>Payment Method</TableHead>
+              <TableHead>Expense</TableHead>
+              <TableHead>Paid by</TableHead>
               <TableHead align="right">Amount</TableHead>
-              <TableHead align="right">Actions</TableHead>
+              <TableHead className="w-14" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {loading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={i}>
-                  <TableCell><Skeleton className="h-4 w-32" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-24" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-48" /></TableCell>
-                  <TableCell><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-20" /></TableCell>
-                  <TableCell align="right"><Skeleton className="h-4 w-16" /></TableCell>
+                  <TableCell colSpan={4}>
+                    <Skeleton className="h-5 w-full" />
+                  </TableCell>
                 </TableRow>
               ))
             ) : expenses.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="text-center py-8 text-zinc-500">
-                  {search || categoryFilter !== 'all' ? 'No matching expenses found' : 'No expenses recorded yet'}
+                <TableCell colSpan={4} className="text-center py-8 text-zinc-500">
+                  {search || categoryFilter !== 'all' ? 'No expenses found' : 'No expenses yet'}
                 </TableCell>
               </TableRow>
             ) : (
-              expenses.map((expense) => (
-                <TableRow key={expense.id}>
-                  <TableCell className="text-xs text-zinc-600">
-                    {formatDate(expense.expense_date ?? expense.date, true)}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="neutral" size="sm">
-                      {categories.find((c) => c.value === expense.category)?.label || expense.category}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="font-medium text-zinc-900">
-                    {expense.description || '—'}
-                  </TableCell>
-                  <TableCell className="capitalize text-zinc-600">
-                    {expense.payment_method
-                      ? expense.payment_method.charAt(0).toUpperCase() +
-                        expense.payment_method.slice(1)
-                      : '—'}
-                  </TableCell>
-                  <TableCell align="right" className="font-tabular font-semibold text-zinc-900">
-                    {formatCurrency(Number(expense.amount))}
-                  </TableCell>
-                  <TableCell align="right">
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 px-0"
-                        title="Edit expense"
-                        onClick={() => openEdit(expense)}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 px-0 text-rose-600 hover:bg-rose-50"
-                        title="Void expense"
-                        disabled={deletingId === expense.id}
-                        onClick={() => handleDelete(expense)}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))
+              expenses.map((expense) => {
+                const type = labelOf(categories, expense.category);
+                return (
+                  <TableRow key={expense.id}>
+                    <TableCell className="cell-title">
+                      <div className="font-semibold">{expense.description || type}</div>
+                      <div className="text-xs text-zinc-500">
+                        {type} · {formatDate(expense.expense_date ?? expense.date)}
+                      </div>
+                    </TableCell>
+                    <TableCell label="Paid by">{labelOf(methods, expense.payment_method)}</TableCell>
+                    <TableCell align="right" label="Amount" className="font-tabular font-semibold">
+                      {formatCurrency(Number(expense.amount))}
+                    </TableCell>
+                    <TableCell align="right" className="cell-menu">
+                      <RowMenu
+                        label={`Actions for ${expense.description || type}`}
+                        actions={[
+                          {
+                            label: 'Edit',
+                            icon: <Pencil className="w-4 h-4" />,
+                            onSelect: () => setEditing(expense),
+                          },
+                          {
+                            label: 'Delete',
+                            icon: <Trash2 className="w-4 h-4" />,
+                            danger: true,
+                            onSelect: () => void handleDelete(expense),
+                          },
+                        ]}
+                      />
+                    </TableCell>
+                  </TableRow>
+                );
+              })
             )}
           </TableBody>
         </Table>
@@ -315,133 +190,130 @@ export function ExpensesPage() {
         )}
       </Card>
 
-      <Dialog
-        open={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        title="Record Store Expense"
-        description="Log operational costs to accurately reflect net profit."
-        footer={
-          <>
-            <Button variant="outline" size="sm" onClick={() => setIsAddModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" onClick={handleSubmit} disabled={submitting}>
-              {submitting ? 'Saving...' : 'Save Expense'}
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          <Select
-            label="Expense Category"
-            value={formData.category}
-            onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-          >
-            {categories.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
-          <Input
-            label="Amount (PKR) *"
-            placeholder="0.00"
-            type="number"
-            step="0.01"
-            min="0"
-            value={formData.amount}
-            onChange={(e) => setFormData({ ...formData, amount: parseFloat(e.target.value) || 0 })}
-          />
-          <Input
-            label="Description *"
-            placeholder="e.g. Monthly electricity bill for shop #4"
-            value={formData.description}
-            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-          />
-          <Input
-            label="Date *"
-            type="date"
-            value={formData.date}
-            onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-          />
-          <Input
-            label="Receipt Reference (Optional)"
-            placeholder="e.g. INV-2026-001"
-            value={formData.receipt_ref}
-            onChange={(e) => setFormData({ ...formData, receipt_ref: e.target.value })}
-          />
-          <Select
-            label="Payment Source"
-            value={formData.payment_method}
-            onChange={(e) => setFormData({ ...formData, payment_method: e.target.value as 'cash' | 'bank' })}
-          >
-            <option value="cash">Shop Cash Drawer</option>
-            <option value="bank">Bank Account</option>
-          </Select>
-        </form>
-      </Dialog>
-
-      <Dialog
-        open={editing !== null}
-        onClose={() => setEditing(null)}
-        title="Edit Expense"
-        description="Fix a wrongly entered expense. Financial changes repost the ledger."
-        footer={
-          <>
-            <Button variant="outline" size="sm" onClick={() => setEditing(null)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" onClick={handleEditSubmit} disabled={submitting}>
-              {submitting ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </>
-        }
-      >
-        <form onSubmit={handleEditSubmit} className="space-y-3.5">
-          <Select
-            label="Expense Category"
-            value={editData.category}
-            onChange={(e) => setEditData({ ...editData, category: e.target.value })}
-          >
-            {categories.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
-          <Input
-            label="Amount (PKR) *"
-            type="number"
-            step="0.01"
-            min="0"
-            value={editData.amount}
-            onChange={(e) => setEditData({ ...editData, amount: parseFloat(e.target.value) || 0 })}
-          />
-          <Input
-            label="Description *"
-            value={editData.description}
-            onChange={(e) => setEditData({ ...editData, description: e.target.value })}
-          />
-          <Input
-            label="Date *"
-            type="date"
-            value={editData.date}
-            onChange={(e) => setEditData({ ...editData, date: e.target.value })}
-          />
-          <Select
-            label="Payment Source"
-            value={editData.payment_method}
-            onChange={(e) => setEditData({ ...editData, payment_method: e.target.value })}
-          >
-            <option value="cash">Shop Cash Drawer</option>
-            <option value="bank">Bank Account</option>
-            <option value="card">Card</option>
-            <option value="jazzcash">JazzCash</option>
-            <option value="easypaisa">Easypaisa</option>
-            <option value="other">Other</option>
-          </Select>
-        </form>
-      </Dialog>
+      {adding && (
+        <ExpenseDialog
+          onClose={() => setAdding(false)}
+          onSave={async (data) => {
+            await createExpense(data);
+            await reload();
+          }}
+        />
+      )}
+      {editing && (
+        <ExpenseDialog
+          expense={editing}
+          onClose={() => setEditing(null)}
+          onSave={async (data) => {
+            await updateExpense(editing.id, data);
+            await reload();
+          }}
+        />
+      )}
     </PageContainer>
+  );
+}
+
+interface ExpenseData {
+  category: string;
+  amount: number;
+  description: string;
+  payment_method: PaymentMethod;
+  expense_date?: string;
+}
+
+function ExpenseDialog({
+  expense,
+  onClose,
+  onSave,
+}: {
+  expense?: Expense;
+  onClose: () => void;
+  onSave: (data: ExpenseData) => Promise<void>;
+}) {
+  const savedDate = expense?.expense_date ?? expense?.date;
+  const savedDay = toDateInput(savedDate ? new Date(savedDate) : new Date());
+  const [form, setForm] = useState({
+    category: expense?.category ?? 'other',
+    amount: Number(expense?.amount ?? 0),
+    description: expense?.description ?? '',
+    payment_method: (expense?.payment_method ?? 'cash') as PaymentMethod,
+    date: savedDay,
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    if (form.amount <= 0) return setError('Enter an amount.');
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        category: form.category,
+        amount: form.amount,
+        description: form.description.trim() || labelOf(categories, form.category),
+        payment_method: form.payment_method,
+        expense_date: form.date ? new Date(form.date).toISOString() : undefined,
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the expense.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={expense ? 'Edit expense' : 'Add expense'}
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" form="expense-form" isLoading={saving}>
+            Save expense
+          </Button>
+        </>
+      }
+    >
+      <form id="expense-form" onSubmit={save} className="space-y-4 px-1">
+        {error && <p role="alert" className="text-sm font-medium text-rose-600">{error}</p>}
+        <NumberInput
+          label="Amount (Rs)"
+          autoFocus
+          value={form.amount}
+          onChange={(amount) => setForm({ ...form, amount })}
+        />
+        <Select
+          label="Type"
+          value={form.category}
+          onChange={(e) => setForm({ ...form, category: e.target.value })}
+          options={categories}
+        />
+        <Input
+          label="Note (optional)"
+          placeholder="e.g. December bill"
+          value={form.description}
+          onChange={(e) => setForm({ ...form, description: e.target.value })}
+        />
+        <div className="grid grid-cols-2 gap-3">
+          <Select
+            label="Paid by"
+            value={form.payment_method}
+            onChange={(e) => setForm({ ...form, payment_method: e.target.value as PaymentMethod })}
+            options={methods}
+          />
+          <Input
+            label="Date"
+            type="date"
+            value={form.date}
+            onChange={(e) => setForm({ ...form, date: e.target.value })}
+          />
+        </div>
+      </form>
+    </Dialog>
   );
 }

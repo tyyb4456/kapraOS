@@ -1,25 +1,24 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Save, AlertCircle, Loader2, Trash2 } from 'lucide-react';
+import { AlertCircle, Trash2 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import {
-  PageContainer,
-  PageHeader,
-} from '../../components/layout/index.ts';
+import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
   Button,
   Input,
   Select,
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
+  NumberInput,
+  QuantityInput,
 } from '../../components/ui/index.ts';
-import { formatCurrency, toDateInput } from '../../lib/formatters.ts';
+import { ProductSearch } from '../../components/products/ProductSearch.tsx';
+import { flattenVariants, type VariantWithProduct } from '../../components/products/variants.ts';
+import { formatCurrency, roundMoney, roundQuantity } from '../../lib/formatters.ts';
 import { createPurchase, type CreatePurchaseRequest } from '../../lib/api/purchases.ts';
 import { getProducts } from '../../lib/api/products.ts';
 import { getSuppliers } from '../../lib/api/suppliers.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
-import type { ProductVariant, Supplier } from '../../types/index.ts';
+import type { Supplier } from '../../types/index.ts';
 
 interface PurchaseItem {
   id: string;
@@ -31,82 +30,56 @@ interface PurchaseItem {
   unit_cost: number;
 }
 
-interface VariantWithProduct extends ProductVariant {
-  product_name: string;
-  unit: string;
-}
+const usualCost = (variant: VariantWithProduct) => Number(variant.purchase_price) || 0;
 
 export function NewPurchasePage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [supplierId, setSupplierId] = useState<string>('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
-  const [arrivalDate, setArrivalDate] = useState(() => toDateInput(new Date()));
   const [items, setItems] = useState<PurchaseItem[]>([]);
   const [variants, setVariants] = useState<VariantWithProduct[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const loadData = async () => {
-      try {
-        const [productsData, suppliersData] = await Promise.all([
-          getProducts(),
-          getSuppliers(),
-        ]);
-        const allVariants: VariantWithProduct[] = productsData.flatMap(product =>
-          (product.variants || []).map(v => ({
-            ...v,
-            product_name: product.name,
-            unit: product.unit,
-          }))
-        );
-        setVariants(allVariants);
-        setSuppliers(suppliersData);
-      } catch (err) {
-        console.error('Failed to load data:', err);
-      }
-    };
-    loadData();
+    Promise.all([getProducts(), getSuppliers()])
+      .then(([products, supplierList]) => {
+        setVariants(flattenVariants(products));
+        setSuppliers(supplierList);
+      })
+      .catch(() => setError('Could not load products and suppliers. Reopen this page.'))
+      .finally(() => setLoading(false));
   }, []);
 
+  const updateItem = (itemId: string, change: Partial<PurchaseItem>) => {
+    setItems(items.map(i => (i.id === itemId ? { ...i, ...change } : i)));
+  };
+
   const handleAddItem = (variant: VariantWithProduct) => {
-    const existingIndex = items.findIndex(i => i.variant_id === variant.id);
-    if (existingIndex >= 0) {
-      const updated = [...items];
-      updated[existingIndex] = {
-        ...updated[existingIndex],
-        quantity: updated[existingIndex].quantity + 1,
-      };
-      setItems(updated);
-    } else {
-      setItems([
-        ...items,
-        {
-          id: crypto.randomUUID(),
-          variant_id: variant.id,
-          product_name: variant.product_name || 'Unknown Product',
-          sku: variant.sku,
-          unit: variant.unit || 'meters',
-          quantity: 1,
-          unit_cost: variant.purchase_price ?? (variant as any).cost_price ?? 0,
-        },
-      ]);
+    setError(null);
+    const existing = items.find(i => i.variant_id === variant.id);
+    if (existing) {
+      updateItem(existing.id, { quantity: roundQuantity(existing.quantity + 1) });
+      return;
     }
+    setItems([
+      ...items,
+      {
+        id: crypto.randomUUID(),
+        variant_id: variant.id,
+        product_name: variant.product_name,
+        sku: variant.sku,
+        unit: variant.unit,
+        quantity: 1,
+        unit_cost: usualCost(variant),
+      },
+    ]);
   };
 
-  const handleUpdateQuantity = (itemId: string, quantity: number) => {
-    if (quantity <= 0) {
-      setItems(items.filter(i => i.id !== itemId));
-    } else {
-      setItems(items.map(i => (i.id === itemId ? { ...i, quantity } : i)));
-    }
-  };
-
-  const handleUpdateCost = (itemId: string, unit_cost: number) => {
-    setItems(items.map(i => (i.id === itemId ? { ...i, unit_cost } : i)));
-  };
+  const total = roundMoney(items.reduce((sum, i) => sum + roundMoney(i.quantity * i.unit_cost), 0));
 
   const handleRemoveItem = (itemId: string) => {
     setItems(items.filter(i => i.id !== itemId));
@@ -115,11 +88,16 @@ export function NewPurchasePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (items.length === 0) {
-      setError('Please add at least one item to the purchase');
+      setError('Add at least one product first.');
       return;
     }
     if (!supplierId) {
-      setError('Please select a supplier');
+      setError('Choose a supplier first.');
+      return;
+    }
+    const incomplete = items.find(item => item.quantity <= 0);
+    if (incomplete) {
+      setError(`Enter the quantity of ${incomplete.product_name}.`);
       return;
     }
     if (!user?.shopId) {
@@ -152,155 +130,132 @@ export function NewPurchasePage() {
   };
 
   return (
-    <PageContainer>
-      <form onSubmit={handleSubmit}>
-        <div className="flex items-center gap-2 mb-2">
-          <Link
-            to="/purchases"
-            className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-900 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Purchases
-          </Link>
-        </div>
+    <PageContainer className="has-checkout-bar">
+      <PageHeader title="New Purchase" description="Stock you are buying from a supplier." />
 
-        <PageHeader
-          title="Record Inward Fabric Purchase"
-          description="Receive rolls and consignment stock from mills and textile suppliers."
-        />
-
-        {error && (
-          <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-md flex items-center gap-2 text-sm text-rose-700">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            {error}
-          </div>
-        )}
-
+      <form onSubmit={handleSubmit} className="space-y-4">
         <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-semibold">
-              Supplier & Consignment Details
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">Supplier Mill</label>
-                <Select value={supplierId} onChange={e => setSupplierId(e.target.value)}>
-                  <option value="">Select Supplier</option>
-                  {suppliers.map(s => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">Purchase Order / Bilty #</label>
-                <Input
-                  placeholder="e.g. BL-89421"
-                  value={invoiceNumber}
-                  onChange={e => setInvoiceNumber(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">Arrival Date</label>
-                <Input
-                  type="date"
-                  value={arrivalDate}
-                  onChange={e => setArrivalDate(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="border-t border-zinc-100 pt-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-semibold uppercase text-zinc-500 tracking-wider">
-                  Item Details
-                </h4>
-                <div className="flex gap-2">
-                  {variants.filter(p => p.is_active !== false).map(variant => (
-                    <button
-                      key={variant.id}
-                      type="button"
-                      onClick={() => handleAddItem(variant)}
-                      className="px-3 py-1.5 text-xs bg-zinc-100 hover:bg-zinc-200 rounded-md border border-zinc-200 transition-colors"
-                    >
-                      + {variant.sku}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {items.length === 0 ? (
-                <p className="text-center text-zinc-500 py-8">No items added yet. Click a product button above to add.</p>
-              ) : (
-                <div className="space-y-3">
-                  {items.map((item) => (
-                    <div key={item.id} className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3 bg-zinc-50 rounded-md border border-zinc-100">
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-medium text-zinc-700 mb-1">Fabric Product</label>
-                        <div className="font-medium text-zinc-900">{item.product_name}</div>
-                        <div className="text-xs text-zinc-500 font-mono">{item.sku}</div>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-zinc-700 mb-1">Quantity (Meters)</label>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          min="0.01"
-                          value={item.quantity}
-                          onChange={e => handleUpdateQuantity(item.id, parseFloat(e.target.value) || 0)}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-zinc-700 mb-1">Unit Cost (PKR)</label>
-                        <Input
-                          type="number"
-                          step="1"
-                          min="0"
-                          value={item.unit_cost}
-                          onChange={e => handleUpdateCost(item.id, parseFloat(e.target.value) || 0)}
-                        />
-                      </div>
-                      <div className="flex items-end">
-                        <div className="w-full text-right">
-                          <div className="font-semibold text-zinc-900 font-tabular">
-                            {formatCurrency(item.quantity * item.unit_cost)}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItem(item.id)}
-                          className="text-zinc-400 hover:text-rose-600 p-1 rounded ml-2"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+          <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Select
+                label="Supplier"
+                value={supplierId}
+                onChange={e => setSupplierId(e.target.value)}
+              >
+                <option value="">Choose supplier</option>
+                {suppliers.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+              {!loading && suppliers.length === 0 && (
+                <p className="mt-1 text-sm text-zinc-500">
+                  No suppliers yet.{' '}
+                  <Link to="/suppliers" className="underline">
+                    Add a supplier
+                  </Link>
+                </p>
               )}
             </div>
-
-            <div className="border-t border-zinc-100 pt-4 flex justify-end gap-2">
-              <Link to="/purchases">
-                <Button type="button" variant="outline" size="sm">
-                  Cancel
-                </Button>
-              </Link>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                disabled={submitting || items.length === 0}
-                leftIcon={submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              >
-                {submitting ? 'Recording...' : 'Record Consignment'}
-              </Button>
-            </div>
+            <Input
+              label="Bill or bilty number (optional)"
+              placeholder="e.g. BL-89421"
+              value={invoiceNumber}
+              onChange={e => setInvoiceNumber(e.target.value)}
+            />
           </CardContent>
         </Card>
+
+        <Card>
+          <CardContent className="p-4">
+            <ProductSearch
+              hasItems={items.length > 0}
+              variants={variants}
+              loading={loading}
+              onPick={handleAddItem}
+              price={usualCost}
+            />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-0">
+            {items.length === 0 ? (
+              <p className="p-8 text-center text-sm text-zinc-500">
+                Tap a product to add it to this purchase
+              </p>
+            ) : (
+              <ul className="divide-y divide-[var(--clay-border)]">
+                {items.map(item => (
+                  <li key={item.id} className="p-4 space-y-3">
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold break-words">{item.product_name}</div>
+                        <div className="text-xs text-zinc-500">{item.sku}</div>
+                      </div>
+                      <div className="font-tabular text-base font-bold whitespace-nowrap">
+                        {formatCurrency(roundMoney(item.quantity * item.unit_cost))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(item.id)}
+                        aria-label={`Remove ${item.product_name}`}
+                        className="flex items-center justify-center w-10 h-10 -my-2 -mr-2 rounded-xl text-zinc-500 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+                      <div>
+                        <div className="mb-1 text-xs text-zinc-500">Quantity ({item.unit})</div>
+                        <QuantityInput
+                          value={item.quantity}
+                          unit={item.unit}
+                          onChange={quantity => updateItem(item.id, { quantity })}
+                        />
+                      </div>
+                      <div className="w-32">
+                        <div className="mb-1 text-xs text-zinc-500">Cost price (Rs)</div>
+                        <NumberInput
+                          value={item.unit_cost}
+                          onChange={unit_cost => updateItem(item.id, { unit_cost })}
+                          aria-label="Cost price in Rs"
+                        />
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="checkout-bar space-y-3">
+          {error && (
+            <p role="status" className="flex gap-2 text-sm font-medium text-rose-600">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+              {error}
+            </p>
+          )}
+          <div className="flex items-center lg:justify-end gap-4">
+            <div>
+              <div className="text-xs">Total</div>
+              <div className="font-tabular text-xl font-bold whitespace-nowrap">
+                {formatCurrency(total)}
+              </div>
+            </div>
+            <Button
+              type="submit"
+              size="lg"
+              className="flex-1 lg:flex-none font-semibold"
+              disabled={items.length === 0}
+              isLoading={submitting}
+            >
+              Save Purchase
+            </Button>
+          </div>
+        </div>
       </form>
     </PageContainer>
   );

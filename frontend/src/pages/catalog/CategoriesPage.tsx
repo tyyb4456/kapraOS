@@ -7,6 +7,7 @@ import {
 import {
   Button,
   Input,
+  RowMenu,
   Table,
   TableHeader,
   TableBody,
@@ -32,7 +33,6 @@ export function CategoriesPage() {
   const [submitting, setSubmitting] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [editName, setEditName] = useState('');
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const reload = async () => {
     const data = await getCategories();
@@ -111,7 +111,6 @@ export function CategoriesPage() {
     if (!window.confirm(`Delete category "${category.name}"? Categories with sub-categories or products cannot be deleted.`)) {
       return;
     }
-    setDeletingId(category.id);
     setError(null);
     try {
       await deleteCategory(category.id);
@@ -139,20 +138,13 @@ export function CategoriesPage() {
       } else {
         setError(err instanceof Error ? err.message : 'Failed to delete category');
       }
-    } finally {
-      setDeletingId(null);
     }
   };
 
   return (
     <PageContainer>
       <PageHeader
-        title="Product Categories"
-        description="Organize fabrics, apparel, and stock items into business classifications."
-        breadcrumbs={[
-          { label: 'Catalog', href: '/products' },
-          { label: 'Categories' },
-        ]}
+        title="Categories"
         actions={
           <Button
             variant="primary"
@@ -160,7 +152,7 @@ export function CategoriesPage() {
             leftIcon={<Plus className="w-4 h-4" />}
             onClick={() => setIsAddModalOpen(true)}
           >
-            Add Category
+            Add category
           </Button>
         }
       />
@@ -175,11 +167,11 @@ export function CategoriesPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Category Name</TableHead>
+              <TableHead>Category</TableHead>
               <TableHead>Code</TableHead>
-              <TableHead>Parent Category</TableHead>
-              <TableHead align="center">Products Count</TableHead>
-              <TableHead align="right">Actions</TableHead>
+              <TableHead>Inside</TableHead>
+              <TableHead align="center">Products</TableHead>
+              <TableHead className="w-14" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -196,44 +188,45 @@ export function CategoriesPage() {
             ) : categories.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="text-center py-8 text-zinc-500">
-                  No categories created yet
+                  No categories yet
                 </TableCell>
               </TableRow>
             ) : (
               categories.map((category) => (
                 <TableRow key={category.id}>
-                  <TableCell className="font-medium text-zinc-900">
+                  <TableCell className="cell-title font-medium text-zinc-900">
                     {category.name}
                   </TableCell>
-                  <TableCell className="font-mono text-xs text-zinc-500">
+                  <TableCell label="Code" className="text-zinc-500">
                     {category.code || '—'}
                   </TableCell>
-                  <TableCell className="text-zinc-500">
+                  <TableCell label="Inside" className="text-zinc-500">
                     {categories.find((c) => c.id === category.parent_id)?.name || '—'}
                   </TableCell>
-                  <TableCell align="center">
+                  <TableCell align="center" label="Products">
                     <Badge variant="neutral" size="sm">
                       {(category.products_count ?? category.variants_count ?? 0) > 0
                         ? `${category.products_count ?? category.variants_count} products`
                         : '0 products'}
                     </Badge>
                   </TableCell>
-                  <TableCell align="right">
-                    <div className="flex items-center justify-end gap-1">
-                      <Button variant="ghost" size="sm" className="h-7 w-7 px-0" title="Edit category" onClick={() => openEdit(category)}>
-                        <Edit className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 px-0 text-rose-600 hover:bg-rose-50"
-                        title="Delete category"
-                        disabled={deletingId === category.id}
-                        onClick={() => handleDelete(category)}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
+                  <TableCell align="right" className="cell-menu">
+                    <RowMenu
+                      label={`Actions for ${category.name}`}
+                      actions={[
+                        {
+                          label: 'Edit',
+                          icon: <Edit className="w-4 h-4" />,
+                          onSelect: () => openEdit(category),
+                        },
+                        {
+                          label: 'Delete',
+                          icon: <Trash2 className="w-4 h-4" />,
+                          danger: true,
+                          onSelect: () => void handleDelete(category),
+                        },
+                      ]}
+                    />
                   </TableCell>
                 </TableRow>
               ))
@@ -245,8 +238,7 @@ export function CategoriesPage() {
       <Dialog
         open={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        title="Add New Category"
-        description="Create a category to group fabric items."
+        title="Add category"
         footer={
           <Button variant="outline" size="sm" onClick={() => setIsAddModalOpen(false)}>
             Cancel
@@ -255,23 +247,23 @@ export function CategoriesPage() {
       >
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <Input
-            label="Category Name"
+            label="Category name"
             placeholder="e.g. Winter Shawls & Wool"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
           />
           <Input
-            label="Category Code (Optional)"
+            label="Code (optional)"
             placeholder="e.g. CAT-SHAWLS"
             value={formData.code}
             onChange={(e) => setFormData({ ...formData, code: e.target.value })}
           />
           <Select
-            label="Parent Category (Optional)"
+            label="Inside another category (optional)"
             value={formData.parent_id}
             onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setFormData({ ...formData, parent_id: e.target.value })}
           >
-            <option value="">None (Top Level)</option>
+            <option value="">No</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -289,8 +281,7 @@ export function CategoriesPage() {
       <Dialog
         open={editing !== null}
         onClose={() => setEditing(null)}
-        title="Edit Category"
-        description="Rename the category."
+        title="Edit category"
         footer={
           <>
             <Button variant="outline" size="sm" onClick={() => setEditing(null)}>
@@ -304,7 +295,7 @@ export function CategoriesPage() {
       >
         <form onSubmit={handleEditSubmit} className="space-y-3.5">
           <Input
-            label="Category Name *"
+            label="Category name"
             value={editName}
             onChange={(e) => setEditName(e.target.value)}
           />
