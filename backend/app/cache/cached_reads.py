@@ -366,7 +366,8 @@ async def get_cached_sales_aggregate(
 ) -> dict[str, Any]:
     """Sales totals for a date range (45s TTL). Raises ValueError on bad input."""
     from app.models.sale import Sale
-    from app.services.receivables import QUALIFYING_SALE_STATUSES
+    from app.models.returns import SaleReturn
+    from app.services.receivables import QUALIFYING_SALE_STATUSES, khata_due_by_sale
 
     start_norm, end_norm = _norm_iso(start_date), _norm_iso(end_date)
     key = cache_keys.sales_aggregate_key(shop_id, start=start_norm, end=end_norm)
@@ -379,11 +380,21 @@ async def get_cached_sales_aggregate(
         return cached
 
     start_dt, end_dt = _parse_range(start_norm, end_norm)
+    # What is still to collect on these bills, counting later khata payments
+    # and returns: the same figure the Sales page shows per bill.
+    unpaid = khata_due_by_sale(shop_id)
+    returned = (
+        select(func.sum(SaleReturn.ar_amount))
+        .where(SaleReturn.sale_id == Sale.id, SaleReturn.shop_id == shop_id)
+        .correlate(Sale)
+        .scalar_subquery()
+    )
     stmt = select(
         func.coalesce(func.sum(Sale.total), 0),
         func.count(Sale.id),
-        func.coalesce(func.sum(Sale.paid_amount), 0),
-    ).where(
+        func.coalesce(func.sum(unpaid.c.due), 0),
+        func.coalesce(func.sum(returned), 0),
+    ).outerjoin(unpaid, unpaid.c.sale_id == Sale.id).where(
         Sale.shop_id == shop_id,
         Sale.status.in_(QUALIFYING_SALE_STATUSES),
     )
@@ -393,15 +404,17 @@ async def get_cached_sales_aggregate(
         stmt = stmt.where(Sale.created_at <= end_dt)
     row = (await session.execute(stmt)).one()
     total = Decimal(row[0])
-    paid = Decimal(row[2])
+    due = Decimal(row[2])
+    returned_amount = Decimal(row[3])
     payload = {
         "status": "ok",
         "start_date": start_date,
         "end_date": end_date,
         "total_sales_amount": _money_str(total),
         "sale_count": int(row[1]),
-        "paid_amount": _money_str(paid),
-        "due_amount": _money_str(total - paid),
+        "returned_amount": _money_str(returned_amount),
+        "paid_amount": _money_str(total - returned_amount - due),
+        "due_amount": _money_str(due),
     }
     await cache.set_json(key, payload, cache.TTL_SALES_SECONDS)
     return payload
@@ -416,6 +429,8 @@ async def get_cached_purchase_aggregate(
 ) -> dict[str, Any]:
     """Purchase totals for a date range (45s TTL)."""
     from app.models.purchase import Purchase
+    from app.models.returns import PurchaseReturn
+    from app.services.payables import khata_due_by_purchase
 
     start_norm, end_norm = _norm_iso(start_date), _norm_iso(end_date)
     key = cache_keys.purchase_aggregate_key(shop_id, start=start_norm, end=end_norm)
@@ -428,26 +443,40 @@ async def get_cached_purchase_aggregate(
         return cached
 
     start_dt, end_dt = _parse_range(start_norm, end_norm)
+    # Same per-bill figure as the Purchases page.
+    unpaid = khata_due_by_purchase(shop_id)
+    returned = (
+        select(func.sum(PurchaseReturn.total_amount))
+        .where(
+            PurchaseReturn.purchase_id == Purchase.id,
+            PurchaseReturn.shop_id == shop_id,
+        )
+        .correlate(Purchase)
+        .scalar_subquery()
+    )
     stmt = select(
         func.coalesce(func.sum(Purchase.total), 0),
         func.count(Purchase.id),
-        func.coalesce(func.sum(Purchase.paid_amount), 0),
-    ).where(Purchase.shop_id == shop_id)
+        func.coalesce(func.sum(unpaid.c.due), 0),
+        func.coalesce(func.sum(returned), 0),
+    ).outerjoin(unpaid, unpaid.c.purchase_id == Purchase.id).where(Purchase.shop_id == shop_id)
     if start_dt is not None:
         stmt = stmt.where(Purchase.created_at >= start_dt)
     if end_dt is not None:
         stmt = stmt.where(Purchase.created_at <= end_dt)
     row = (await session.execute(stmt)).one()
     total = Decimal(row[0])
-    paid = Decimal(row[2])
+    due = Decimal(row[2])
+    returned_amount = Decimal(row[3])
     payload = {
         "status": "ok",
         "start_date": start_date,
         "end_date": end_date,
         "total_purchase_amount": _money_str(total),
         "purchase_count": int(row[1]),
-        "paid_amount": _money_str(paid),
-        "due_amount": _money_str(total - paid),
+        "returned_amount": _money_str(returned_amount),
+        "paid_amount": _money_str(total - returned_amount - due),
+        "due_amount": _money_str(due),
     }
     await cache.set_json(key, payload, cache.TTL_PURCHASE_SECONDS)
     return payload

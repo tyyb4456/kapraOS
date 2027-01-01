@@ -1,4 +1,4 @@
-"""Paying for a purchase while saving it, and what each bill still has to be paid."""
+"""Bill dues, purchase payments and stock corrections stay true to the books."""
 
 from datetime import timedelta
 from decimal import Decimal
@@ -7,7 +7,10 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 from test_ledger_reversals import _login
-from test_reporting import _make_shop, _sale, _stock
+from test_reporting import _make_customer, _make_shop, _sale, _stock
+
+from app.cache import cached_reads
+from app.services import accounting, reporting
 
 
 @pytest.mark.asyncio
@@ -99,3 +102,61 @@ async def test_deleting_a_purchase_already_sold_names_the_product(
     assert response.json()["detail"] == (
         f"Only 2 {fx.variant.unit.value} of {fx.product.name} in stock."
     )
+
+
+@pytest.mark.asyncio
+async def test_ai_totals_count_later_khata_payments(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    fx = await _make_shop(api_session)
+    await _login(api_session, fx.shop.id)
+    await _stock(api_session, fx, quantity="10")
+    customer = await _make_customer(api_session, fx.shop.id)
+    await _sale(api_session, fx, unit_price="1200", customer_id=customer.id)
+    for party, amount in ((f"customers/{customer.id}", "700"), (f"suppliers/{fx.supplier.id}", "400")):
+        response = await mocked_api_client.post(
+            f"/{party}/payments", json={"amount": amount, "method": "cash"}
+        )
+        assert response.status_code in (200, 201), response.text
+
+    sales = await cached_reads.get_cached_sales_aggregate(api_session, shop_id=fx.shop.id)
+    assert [Decimal(sales[k]) for k in ("total_sales_amount", "paid_amount", "due_amount")] == [1200, 700, 500]
+    bought = await cached_reads.get_cached_purchase_aggregate(api_session, shop_id=fx.shop.id)
+    assert [Decimal(bought[k]) for k in ("total_purchase_amount", "paid_amount", "due_amount")] == [1000, 400, 600]
+
+
+@pytest.mark.asyncio
+async def test_stock_corrections_reach_profit_and_stock_value(
+    mocked_api_client: AsyncClient, api_session: AsyncSession
+) -> None:
+    fx = await _make_shop(api_session)
+    await _login(api_session, fx.shop.id)
+    await _stock(api_session, fx, quantity="10")
+
+    async def correct(delta: str) -> tuple[int, str]:
+        response = await mocked_api_client.post(
+            f"/inventory/{fx.variant.id}/adjust",
+            params={"quantity_delta": delta, "notes": "Damaged"},
+        )
+        return response.status_code, response.json().get("detail", "")
+
+    async def books() -> tuple[Decimal, Decimal]:
+        accounts = await accounting.ensure_system_accounts(api_session, shop_id=fx.shop.id)
+        stock = await accounting.get_account_balance(
+            api_session, shop_id=fx.shop.id, account_id=accounts[accounting.INVENTORY].id
+        )
+        profit = await reporting.get_profit_and_loss(api_session, shop_id=fx.shop.id)
+        return stock.balance, profit.net_profit
+
+    assert await books() == (1000, 0)
+    assert (await correct("-2.5"))[0] == 200
+    assert await books() == (750, -250)
+    assert (await correct("1"))[0] == 200  # some of it turned up again
+    assert await books() == (850, -150)
+
+    assert (await correct("0"))[0] == 422
+    assert await correct("-9") == (
+        422,
+        f"Only 8.5 {fx.variant.unit.value} of {fx.product.name} in stock.",
+    )
+    assert await books() == (850, -150)

@@ -52,6 +52,7 @@ from app.services.accounting import (
     RENT_EXPENSE,
     SALARIES_EXPENSE,
     SALES_REVENUE,
+    STOCK_LOSS,
     SUPPLIES_EXPENSE,
     TRANSPORT_EXPENSE,
     UTILITIES_EXPENSE,
@@ -308,6 +309,7 @@ async def test_system_accounts_are_created(db_session: AsyncSession) -> None:
         TRANSPORT_EXPENSE,
         MAINTENANCE_EXPENSE,
         SUPPLIES_EXPENSE,
+        STOCK_LOSS,
         OTHER_EXPENSE,
     }
     assert accounts[CASH].account_type is AccountType.ASSET

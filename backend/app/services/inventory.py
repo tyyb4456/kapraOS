@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.inventory import Inventory, InventoryMovement, InventoryMovementType
 from app.models.product import ProductVariant
+from app.services import accounting as accounting_service
 
 # `Inventory.weighted_average_cost` is NUMERIC(14,4): four places keep a
 # running average from compounding rounding error across many receipts.
@@ -325,7 +326,9 @@ async def adjust_stock(
     `quantity_delta` is signed (`+3` for a stock-count surplus, `-3` for a
     shortage). The record is never overwritten silently: the delta is written
     to `InventoryMovement` either way. A negative delta that would push stock
-    below `reserved_quantity` (or below zero) is rejected.
+    below `reserved_quantity` (or below zero) is rejected. The difference is
+    also posted to the ledger at weighted-average cost, so a shortage lowers
+    profit and the Inventory account keeps matching the shelf.
     """
 
     quantity_delta = Decimal(quantity_delta)
@@ -357,4 +360,11 @@ async def adjust_stock(
     )
     session.add(movement)
     await session.flush()
+    await accounting_service.post_stock_adjustment(
+        session,
+        shop_id=variant.shop_id,
+        movement_id=movement.id,
+        value_change=quantity_delta * inventory.weighted_average_cost,
+        description=f"Stock correction: {notes}"[:300] if notes else "Stock correction",
+    )
     return movement

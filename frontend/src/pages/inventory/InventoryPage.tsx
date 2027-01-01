@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Bell, Pencil, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
+import { Bell, ClipboardCheck, Pencil, Plus, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { PageContainer, PageHeader } from '../../components/layout/index.ts';
 import {
   Alert,
@@ -21,9 +21,9 @@ import {
 } from '../../components/ui/index.ts';
 import { AddProductDialog } from '../../components/products/AddProductDialog.tsx';
 import { EditProductDialog } from '../../components/products/EditProductDialog.tsx';
-import { formatCurrency, formatQuantity } from '../../lib/formatters.ts';
+import { formatCurrency, formatQuantity, roundQuantity } from '../../lib/formatters.ts';
 import { ApiError } from '../../lib/api/client.ts';
-import { getInventory, updateReorderLevel } from '../../lib/api/inventory.ts';
+import { adjustStock, getInventory, updateReorderLevel } from '../../lib/api/inventory.ts';
 import { deleteProduct, getCategories, getProducts } from '../../lib/api/products.ts';
 import type { Category, InventoryItem, Product, ProductVariant } from '../../types/index.ts';
 
@@ -66,6 +66,7 @@ export function InventoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
+  const [countRow, setCountRow] = useState<StockRow | null>(null);
   const [levelRow, setLevelRow] = useState<StockRow | null>(null);
 
   const load = useCallback(async () => {
@@ -123,6 +124,12 @@ export function InventoryPage() {
 
   const worth = (price: 'cost_price' | 'selling_price') =>
     rows.reduce((sum, row) => sum + row.quantity * Number(row.stock?.[price] ?? 0), 0);
+
+  const updateStock = (updated: InventoryItem) =>
+    setInventory((prev) => [
+      ...prev.filter((item) => item.variant_id !== updated.variant_id),
+      updated,
+    ]);
 
   const handleDelete = async (product: Product) => {
     if (!window.confirm(`Delete "${product.name}"?`)) return;
@@ -291,6 +298,11 @@ export function InventoryPage() {
                                       },
                                     ]),
                                 {
+                                  label: 'Correct stock count',
+                                  icon: <ClipboardCheck className="w-4 h-4" />,
+                                  onSelect: () => setCountRow(row),
+                                },
+                                {
                                   label: 'Low stock alert',
                                   icon: <Bell className="w-4 h-4" />,
                                   onSelect: () => setLevelRow(row),
@@ -337,15 +349,109 @@ export function InventoryPage() {
           row={levelRow}
           variantId={levelRow.variant.id}
           onClose={() => setLevelRow(null)}
-          onSaved={(updated) =>
-            setInventory((prev) => [
-              ...prev.filter((item) => item.variant_id !== updated.variant_id),
-              updated,
-            ])
-          }
+          onSaved={updateStock}
+        />
+      )}
+      {countRow?.variant && (
+        <StockCountDialog
+          row={countRow}
+          variantId={countRow.variant.id}
+          onClose={() => setCountRow(null)}
+          onSaved={updateStock}
         />
       )}
     </PageContainer>
+  );
+}
+
+const REASONS = ['Damaged', 'Lost or stolen', 'Used in the shop', 'Counted wrong before', 'Found again'];
+
+function StockCountDialog({
+  row,
+  variantId,
+  onClose,
+  onSaved,
+}: {
+  row: StockRow;
+  variantId: string;
+  onClose: () => void;
+  onSaved: (updated: InventoryItem) => void;
+}) {
+  const unit = row.stock?.unit ?? row.variant?.unit ?? row.product.unit;
+  const [count, setCount] = useState('');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+
+  const typed = count.trim();
+  const isValid = /^\d+(\.\d{1,3})?$/.test(typed);
+  // Sent as a difference, so a sale made meanwhile is not undone.
+  const difference = isValid ? roundQuantity(Number(typed) - row.quantity) : 0;
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    if (!isValid) return setError('Enter how much is on the shelf: 0 or more, with up to 3 decimals.');
+    if (difference === 0) return setError('This is the same as the app, so there is nothing to correct.');
+    if (!reason) return setError('Choose a reason.');
+    setSaving(true);
+    setError(undefined);
+    try {
+      onSaved(await adjustStock(variantId, difference, reason));
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not correct the stock.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Correct stock count"
+      description={`${row.product.name}. The app shows ${formatQuantity(row.quantity, unit)}.`}
+      maxWidth="sm"
+      footer={
+        <>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button type="submit" form="stock-count" isLoading={saving}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form id="stock-count" onSubmit={save} className="space-y-4 px-1">
+        {error && <p role="alert" className="text-sm font-medium text-rose-600">{error}</p>}
+        <Input
+          label={`How much is on the shelf now? (${unit})`}
+          id="stock-count-now"
+          inputMode="decimal"
+          autoFocus
+          value={count}
+          onChange={(e) => setCount(e.target.value)}
+          helperText="New stock from a supplier? Use Buy more instead."
+        />
+        <Select label="Reason" value={reason} onChange={(e) => setReason(e.target.value)}>
+          <option value="">Choose a reason</option>
+          {REASONS.map((text) => (
+            <option key={text} value={text}>
+              {text}
+            </option>
+          ))}
+        </Select>
+        {difference !== 0 && (
+          <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+            {formatQuantity(Math.abs(difference), unit)}{' '}
+            {difference < 0
+              ? 'less. Its cost is taken off your profit as a stock loss.'
+              : 'more. Its cost is added back to your profit.'}
+          </p>
+        )}
+      </form>
+    </Dialog>
   );
 }
 

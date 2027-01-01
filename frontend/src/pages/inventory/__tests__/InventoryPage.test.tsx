@@ -3,7 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { InventoryPage } from '../InventoryPage.tsx';
 
-const api = vi.hoisted(() => ({ getInventory: vi.fn(), updateReorderLevel: vi.fn() }));
+const api = vi.hoisted(() => ({
+  getInventory: vi.fn(),
+  updateReorderLevel: vi.fn(),
+  adjustStock: vi.fn(),
+}));
 vi.mock('../../../lib/api/inventory.ts', () => api);
 const catalog = vi.hoisted(() => ({
   getProducts: vi.fn(),
@@ -78,6 +82,33 @@ describe('InventoryPage low stock alert', () => {
 
     expect(await screen.findByText(/0 or more/)).toBeTruthy();
     expect(api.updateReorderLevel).not.toHaveBeenCalled();
+  });
+});
+
+describe('InventoryPage stock count', () => {
+  it('sends the difference with a reason and shows the new count', async () => {
+    api.adjustStock.mockResolvedValue({ ...item, quantity_on_hand: '17.500' });
+    await openMenu('Correct stock count');
+    const count = screen.getByLabelText(/how much is on the shelf/i);
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    for (const [value, message] of [
+      ['-1', /0 or more/],
+      ['20', /nothing to correct/],
+      ['17.5', /choose a reason/i],
+    ] as const) {
+      fireEvent.change(count, { target: { value } });
+      save();
+      expect((await screen.findByRole('alert')).textContent).toMatch(message);
+    }
+    expect(api.adjustStock).not.toHaveBeenCalled();
+    expect(screen.getByText(/stock loss/).textContent).toMatch(/2.5/);
+
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Damaged' } });
+    save();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.adjustStock).toHaveBeenCalledWith('v1', -2.5, 'Damaged');
+    expect(screen.getByText(/17.5/)).toBeTruthy();
   });
 });
 

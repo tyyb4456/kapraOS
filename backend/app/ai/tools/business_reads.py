@@ -74,7 +74,9 @@ def build_read_tools(session: AsyncSession, tenant: TenantContext) -> list[BaseT
 
         Use for questions like 'Aaj kitni sale hui?', 'Aaj ki total sale
         kitni hai?', 'Is month ki sales kitni hain?', 'Kal kitni sale hui?'.
-        Returns total_sales_amount, sale_count, paid_amount, due_amount.
+        Returns total_sales_amount, sale_count, paid_amount, due_amount and
+        returned_amount (goods returned off khata). due_amount is what is
+        still unpaid today on those bills, after later khata payments.
         """
         try:
             return await cached_reads.get_cached_sales_aggregate(
@@ -234,7 +236,8 @@ def build_read_tools(session: AsyncSession, tenant: TenantContext) -> list[BaseT
 
         Use for 'Is month kitni purchases hui hain?', 'Aaj kitni purchase
         hui?'. Returns total_purchase_amount, purchase_count, paid_amount,
-        due_amount.
+        due_amount and returned_amount (goods sent back). due_amount is what
+        is still unpaid today on those bills, after later khata payments.
         """
         try:
             return await cached_reads.get_cached_purchase_aggregate(

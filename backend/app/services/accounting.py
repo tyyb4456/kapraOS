@@ -68,6 +68,7 @@ REFERENCE_CUSTOMER_PAYMENT = "CUSTOMER_PAYMENT"
 REFERENCE_SUPPLIER_PAYMENT = "SUPPLIER_PAYMENT"
 REFERENCE_EXPENSE = "EXPENSE"
 REFERENCE_OPENING_INVENTORY = "OPENING_INVENTORY"
+REFERENCE_STOCK_ADJUSTMENT = "STOCK_ADJUSTMENT"
 
 #: Codes referenced by name throughout this module.
 CASH = "1000"
@@ -86,6 +87,7 @@ MARKETING_EXPENSE = "5400"
 TRANSPORT_EXPENSE = "5500"
 MAINTENANCE_EXPENSE = "5600"
 SUPPLIES_EXPENSE = "5700"
+STOCK_LOSS = "5800"
 OTHER_EXPENSE = "5900"
 
 #: The default chart of accounts every shop is provisioned with. Kept as a
@@ -112,6 +114,8 @@ DEFAULT_ACCOUNTS: tuple[tuple[str, str, AccountType], ...] = (
     (TRANSPORT_EXPENSE, "Transport Expense", AccountType.EXPENSE),
     (MAINTENANCE_EXPENSE, "Maintenance Expense", AccountType.EXPENSE),
     (SUPPLIES_EXPENSE, "Supplies Expense", AccountType.EXPENSE),
+    # Goods damaged, lost or miscounted. Finding goods again credits it.
+    (STOCK_LOSS, "Stock Loss", AccountType.EXPENSE),
     (OTHER_EXPENSE, "Other Expense", AccountType.EXPENSE),
 )
 
@@ -783,6 +787,42 @@ async def post_expense(
         reference_id=expense.id,
         lines=lines,
         replace=replace,
+    )
+
+
+async def post_stock_adjustment(
+    session: AsyncSession,
+    *,
+    shop_id: uuid.UUID,
+    movement_id: uuid.UUID,
+    value_change: Decimal,
+    description: str | None = None,
+) -> list[LedgerEntry]:
+    """Post a manual stock correction at cost.
+
+        Goods missing:  Debit Stock Loss   Credit Inventory
+        Goods found:    Debit Inventory    Credit Stock Loss
+
+    `value_change` is signed like the quantity. Stock that carries no cost has
+    no value to move, so nothing is posted for it.
+    """
+
+    value = _money(value_change)
+    if value == 0:
+        return []
+    accounts = await ensure_system_accounts(session, shop_id=shop_id)
+    debit, credit = accounts[STOCK_LOSS], accounts[INVENTORY]
+    if value > 0:
+        debit, credit = credit, debit
+    return await _post_group(
+        session,
+        shop_id=shop_id,
+        reference_type=REFERENCE_STOCK_ADJUSTMENT,
+        reference_id=movement_id,
+        lines=[
+            (debit.id, abs(value), _ZERO, description),
+            (credit.id, _ZERO, abs(value), description),
+        ],
     )
 
 

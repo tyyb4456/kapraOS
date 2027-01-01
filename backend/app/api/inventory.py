@@ -15,6 +15,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 
 from app.api.dependencies import DbSession, Owner, ShopId
+from app.api.stock_errors import out_of_stock
 from app.cache import keys as cache_keys
 from app.cache import service as cache_service
 from app.services import inventory as inventory_service
@@ -335,8 +336,13 @@ async def adjust_stock(
     shop_id: ShopId,
     db: DbSession,
     quantity_delta: Annotated[Decimal, Query()],
-    notes: str | None = None,
+    notes: Annotated[str | None, Query(max_length=200)] = None,
 ) -> InventoryResponse:
+    if quantity_delta == 0:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The count is the same as before, so there is nothing to correct.",
+        )
     try:
         await inventory_service.adjust_stock(
             db,
@@ -348,7 +354,7 @@ async def adjust_stock(
     except VariantNotFoundError as exc:
         raise _not_found(exc) from exc
     except InsufficientStockError as exc:
-        raise _unprocessable(exc) from exc
+        raise await out_of_stock(db, shop_id, exc) from exc
 
     response = await _load_inventory_response(db, shop_id, variant_id)
     # The service only flushes; the route owns the transaction boundary, like
