@@ -261,3 +261,45 @@ async def test_expense_edit_and_delete_reverse(db_session: AsyncSession) -> None
     assert await _balances(db_session, shop_id) == {}
     sheet = await get_balance_sheet(db_session, shop_id=shop_id)
     assert sheet.difference == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_an_expense_counts_on_its_own_date(db_session: AsyncSession) -> None:
+    fixture = await _make_shop(db_session)
+    shop_id = fixture.shop.id
+
+    async def expenses() -> tuple[Decimal, Decimal]:
+        """Expenses before and after the cutoff."""
+        old = await get_profit_and_loss(db_session, shop_id=shop_id, end_date=CUTOFF)
+        new = await get_profit_and_loss(db_session, shop_id=shop_id, start_date=CUTOFF)
+        return old.expenses, new.expenses
+
+    expense = await create_expense(
+        db_session,
+        shop_id=shop_id,
+        category=ExpenseCategory.RENT,
+        amount=Decimal("1000"),
+        payment_method=PaymentMethod.CASH,
+        expense_date=LAST_MONTH,
+    )
+    assert await expenses() == (1000, 0)
+
+    async def edit(**change: object) -> None:
+        await update_expense(
+            db_session, shop_id=shop_id, expense_id=expense.id, **change  # type: ignore[arg-type]
+        )
+
+    await edit(amount=Decimal("1200"))
+    assert await expenses() == (1200, 0)
+    posted = len(await _rows(db_session, expense.id))
+    await edit(expense_date=LAST_MONTH)  # the same date writes nothing
+    assert len(await _rows(db_session, expense.id)) == posted
+
+    await edit(expense_date=datetime.now(timezone.utc))
+    assert await expenses() == (0, 1200)
+    await edit(expense_date=LAST_MONTH)
+    assert await expenses() == (1200, 0)
+
+    await delete_expense(db_session, shop_id=shop_id, expense_id=expense.id)
+    assert await expenses() == (0, 0)
+    assert await _balances(db_session, shop_id) == {}

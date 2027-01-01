@@ -54,6 +54,7 @@ from app.models.ledger_entry import LedgerEntry
 from app.models.payment import Payment, PaymentMethod
 from app.models.purchase import Purchase
 from app.models.sale import Sale, SaleItem, SaleStatus
+from app.shop_time import in_shop_time
 
 _MONEY_SCALE = Decimal("0.01")
 _ZERO = Decimal("0.00")
@@ -331,11 +332,18 @@ def _add_reversal(
     active: list[LedgerEntry],
     revision: int,
     description: str,
+    *,
+    keep_dates: bool = False,
 ) -> None:
-    """Append the mirror image of `active`: debits and credits swapped."""
+    """Append the mirror image of `active`: debits and credits swapped.
+
+    It is dated now, or with `keep_dates` on the day of the lines it cancels.
+    """
     for row in active:
+        dates = {"created_at": row.created_at} if keep_dates else {}
         session.add(
             LedgerEntry(
+                **dates,
                 shop_id=row.shop_id,
                 account_id=row.account_id,
                 debit=row.credit,
@@ -356,6 +364,7 @@ async def _post_group(
     reference_id: uuid.UUID,
     lines: list[tuple[uuid.UUID, Decimal, Decimal, str | None]],
     replace: bool = False,
+    dated: datetime | None = None,
 ) -> list[LedgerEntry]:
     """Persist one balanced posting group, or no-op if already posted.
 
@@ -372,6 +381,10 @@ async def _post_group(
     `replace=True` is for edited documents: when `lines` differ from what is
     currently posted, the old group is reversed and the new one appended (no
     lines means only the reversal). An edit that moves no money writes nothing.
+
+    `dated` posts the group on that moment instead of now, for documents that
+    carry their own business date. Replacing it then also cancels the old group
+    on its own date, so an edit corrects the period it belongs to.
     """
 
     revision, active = await _latest_group(
@@ -385,7 +398,7 @@ async def _post_group(
     if active and {(e.account_id, e.debit, e.credit) for e in active} == {
         (account_id, _money(debit), _money(credit))
         for account_id, debit, credit, _description in lines
-    }:
+    } and (dated is None or all(e.created_at == dated for e in active)):
         return []
 
     total_debit = _ZERO
@@ -416,11 +429,19 @@ async def _post_group(
 
     if active:
         revision += 1
-        _add_reversal(session, active, revision, "Reversal: document edited")
+        _add_reversal(
+            session,
+            active,
+            revision,
+            "Reversal: document edited",
+            keep_dates=dated is not None,
+        )
 
+    dates = {"created_at": dated} if dated is not None else {}
     entries: list[LedgerEntry] = []
     for account_id, debit, credit, description in lines:
         entry = LedgerEntry(
+            **dates,
             shop_id=shop_id,
             account_id=account_id,
             debit=_money(debit),
@@ -766,6 +787,9 @@ async def post_expense(
 
     V1 has no expense-payable workflow: an expense is paid when it is recorded,
     and `Accounts Payable` stays supplier-only.
+
+    The group is dated `expense_date`: December's rent typed in January lowers
+    December's profit.
     """
 
     accounts = await ensure_system_accounts(session, shop_id=expense.shop_id)
@@ -787,6 +811,7 @@ async def post_expense(
         reference_id=expense.id,
         lines=lines,
         replace=replace,
+        dated=in_shop_time(expense.expense_date),
     )
 
 
@@ -977,7 +1002,8 @@ async def reverse_postings(
 
     Used when a document is deleted. The original lines stay and an opposite
     group dated now is appended, so past periods keep the figures they already
-    reported. Returns the number of groups reversed; safe to repeat.
+    reported. Expenses are the exception: they count on their own date, so the
+    reversal takes that date too. Returns the number of groups reversed; safe to repeat.
     """
 
     reference_types = (
@@ -999,7 +1025,13 @@ async def reverse_postings(
             reference_id=reference_id,
         )
         if active:
-            _add_reversal(session, active, revision + 1, description)
+            _add_reversal(
+                session,
+                active,
+                revision + 1,
+                description,
+                keep_dates=reference_type == REFERENCE_EXPENSE,
+            )
             reversed_groups += 1
     await session.flush()
     return reversed_groups

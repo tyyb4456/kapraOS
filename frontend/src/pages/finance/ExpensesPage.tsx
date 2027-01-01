@@ -254,7 +254,12 @@ function ExpenseDialog({
         amount: form.amount,
         description: form.description.trim() || labelOf(categories, form.category),
         payment_method: form.payment_method,
-        expense_date: form.date ? new Date(form.date).toISOString() : undefined,
+        // Only when chosen: otherwise the server keeps the saved time, or uses now.
+        // Midnight here, not in UTC, so the day never starts in the future.
+        expense_date:
+          form.date && form.date !== savedDay
+            ? new Date(`${form.date}T00:00:00`).toISOString()
+            : undefined,
       });
       onClose();
     } catch (err) {

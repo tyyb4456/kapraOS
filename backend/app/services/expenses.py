@@ -31,6 +31,7 @@ from app.models.expense import Expense, ExpenseCategory
 from app.models.payment import PaymentMethod
 from app.models.shop import Shop
 from app.services import accounting as accounting_service
+from app.shop_time import in_shop_time
 
 _MONEY_SCALE = Decimal("0.01")
 
@@ -145,7 +146,9 @@ async def create_expense(
         description=description,
         amount=amount,
         payment_method=payment_method,
-        expense_date=expense_date or datetime.now(timezone.utc),
+        expense_date=(
+            in_shop_time(expense_date) if expense_date else datetime.now(timezone.utc)
+        ),
     )
     session.add(expense)
     await session.flush()
@@ -270,8 +273,8 @@ async def update_expense(
 ) -> Expense:
     """Edit an expense, reposting its ledger group when money moves.
 
-    Description/expense_date edits only touch the row. A category, amount or
-    payment-method change reverses the old EXPENSE posting and writes a new
+    Description edits only touch the row. A category, amount, payment-method or
+    date change reverses the old EXPENSE posting and writes a new
     one in the same transaction, so the P&L never shows a half-edited
     expense. `description` uses a sentinel: omit it to leave it alone, pass
     None to clear it.
@@ -300,7 +303,9 @@ async def update_expense(
     if description is not ...:
         expense.description = description  # type: ignore[assignment]
     if expense_date is not None:
-        expense.expense_date = expense_date
+        # The posting compares dates, so the same date again changes nothing.
+        expense.expense_date = in_shop_time(expense_date)
+        repost = True
 
     await session.flush()
 

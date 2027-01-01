@@ -49,8 +49,8 @@ class ExpenseResponse(BaseModel):
 class UpdateExpenseRequest(BaseModel):
     """Partial edit for an expense - omitted keys are left alone.
 
-    Pass `description: null` explicitly to clear it. A category, amount or
-    payment-method change reposts the EXPENSE ledger group.
+    Pass `description: null` explicitly to clear it. A category, amount,
+    payment-method or date change reposts the EXPENSE ledger group.
     """
 
     category: ExpenseCategory | None = None
