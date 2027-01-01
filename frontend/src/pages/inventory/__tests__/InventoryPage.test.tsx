@@ -130,16 +130,18 @@ describe('InventoryPage list', () => {
 
   it('draws a big catalog in parts', async () => {
     catalog.getProducts.mockResolvedValue(
-      Array.from({ length: 130 }, (_, i) => ({ ...product, id: `p${i}`, name: `Suit ${i}`, variants: [] })),
+      Array.from({ length: 101 }, (_, i) => ({ ...product, id: `p${i}`, name: `Suit ${i}`, variants: [] })),
     );
     render(
       <MemoryRouter>
         <InventoryPage />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Show more (30 left)' }));
-    expect(screen.getByText('Suit 129')).toBeTruthy();
-  });
+    const more = await screen.findByText('Show more (1 left)');
+    expect(screen.queryByText('Suit 100')).toBeNull();
+    fireEvent.click(more);
+    expect(screen.getByText('Suit 100')).toBeTruthy();
+  }, 20_000); // draws 200 rows: about 1.5s alone, several when all files run together
 });
 
 describe('InventoryPage products', () => {
